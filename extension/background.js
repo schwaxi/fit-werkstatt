@@ -1,6 +1,7 @@
-// Holt die Aktivitaetsdetails in einem Garmin-Connect-Tab, damit die bestehende Anmeldung gilt.
+// Holt die Aktivitaetsdetails von Garmin Connect mit deiner bestehenden Anmeldung (Cookies).
 // Es wird nur dieser eine Abruf gemacht (nur Ziffern als Aktivitaetsnummer); nichts wird gespeichert.
-const GC = "https://connect.garmin.com/";
+const GC = "https://connect.garmin.com";
+const Q = (id) => `activity-service/activity/${id}/details?maxChartSize=100000&maxPolylineSize=100000&maxHeatMapSize=2000`;
 
 chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
   if (msg?.op !== "details" || !/^\d{5,15}$/.test(msg.id)) return;
@@ -9,30 +10,53 @@ chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
 });
 
 async function details(id) {
-  let [tab] = await chrome.tabs.query({ url: GC + "*" });
-  let created = false;
-  if (!tab) {
-    tab = await chrome.tabs.create({ url: GC + "modern/", active: false });
-    created = true;
-    await loaded(tab.id);
-  }
+  const log = [];
+  // 1) Direkt aus der Erweiterung (kein Tab noetig)
+  const direct = await directFetch(id, log);
+  if (direct.ok) return direct;
+  // 2) Rueckfall: in einem offenen Garmin-Connect-Tab abrufen
   try {
-    const t = await chrome.tabs.get(tab.id);
-    if (!t.url?.startsWith(GC)) return { ok: false, error: "login" };
-    const [res] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, world: "MAIN", func: fetchInPage, args: [id] });
-    return res?.result ?? { ok: false, error: "no-result" };
-  } finally {
-    if (created) chrome.tabs.remove(tab.id).catch(() => {});
-  }
+    const tabs = await chrome.tabs.query({ url: GC + "/*" });
+    for (const tab of tabs) {
+      try {
+        const [res] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, world: "MAIN", func: fetchInPage, args: [id] });
+        if (res?.result?.ok) return res.result;
+        log.push("tab:" + (res?.result?.error ?? "leer"));
+      } catch (e) { log.push("tab:" + String(e?.message ?? e).slice(0, 60)); }
+    }
+  } catch (e) { log.push("tabs:" + String(e?.message ?? e).slice(0, 60)); }
+  const login = log.some((l) => /login|401|403/.test(l));
+  const nf = log.some((l) => /404/.test(l));
+  return { ok: false, error: login ? "login" : nf ? "not-found" : log.join(" | ") || "failed" };
 }
 
-function loaded(tabId) {
-  return new Promise((resolve) => {
-    const done = () => { chrome.tabs.onUpdated.removeListener(on); clearTimeout(to); setTimeout(resolve, 1500); };
-    const on = (id, info) => { if (id === tabId && info.status === "complete") done(); };
-    const to = setTimeout(done, 20000);
-    chrome.tabs.onUpdated.addListener(on);
-  });
+async function directFetch(id, log) {
+  let csrf = null;
+  try {
+    for (const page of ["/app/", "/modern/"]) {
+      const r = await fetch(GC + page, { credentials: "include" });
+      if (!r.url.startsWith(GC)) { log.push("seite:login"); return { ok: false }; }
+      const html = await r.text();
+      csrf = html.match(/<meta[^>]+name="csrf-token"[^>]+content="([^"]+)"/)?.[1] ?? html.match(/content="([^"]+)"[^>]+name="csrf-token"/)?.[1] ?? null;
+      if (csrf) break;
+    }
+  } catch (e) { log.push("seite:" + String(e?.message ?? e).slice(0, 60)); }
+  if (!csrf) log.push("csrf:keins");
+  const tries = [
+    [GC + "/gc-api/" + Q(id), csrf ? { "connect-csrf-token": csrf } : {}],
+    [GC + "/modern/proxy/" + Q(id), { NK: "NT", "DI-Backend": "connectapi.garmin.com" }],
+  ];
+  for (const [url, headers] of tries) {
+    try {
+      const r = await fetch(url, { headers: { Accept: "application/json", ...headers }, credentials: "include" });
+      const tag = url.includes("gc-api") ? "gc-api" : "proxy";
+      if (!r.ok) { log.push(`${tag}:${r.status}`); continue; }
+      const json = await r.json().catch(() => null);
+      if (json?.metricDescriptors) return { ok: true, json, via: tag };
+      log.push(`${tag}:format`);
+    } catch (e) { log.push("direkt:" + String(e?.message ?? e).slice(0, 60)); }
+  }
+  return { ok: false };
 }
 
 // Laeuft IN der Garmin-Connect-Seite (eigene Funktion, keine Variablen von aussen).
@@ -50,12 +74,10 @@ async function fetchInPage(id) {
   for (const [url, headers] of tries) {
     try {
       const r = await fetch(url, { headers: { Accept: "application/json", ...headers }, credentials: "include" });
-      if (r.status === 401 || r.status === 403) { last = "login"; continue; }
-      if (r.status === 404) { last = "not-found"; continue; }
-      if (!r.ok) { last = "http-" + r.status; continue; }
+      if (!r.ok) { last = String(r.status); continue; }
       const json = await r.json();
-      if (json?.metricDescriptors) return { ok: true, json, via: url.split("/")[1] || url };
-      last = "unknown-format";
+      if (json?.metricDescriptors) return { ok: true, json, via: "tab" };
+      last = "format";
     } catch (e) { last = String(e?.message ?? e); }
   }
   return { ok: false, error: last || "failed" };

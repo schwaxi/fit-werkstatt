@@ -15,6 +15,8 @@ Mit dieser kleinen Erweiterung kannst du in der FIT-Werkstatt (Bereich „Lücke
 4. **Entpackte Erweiterung laden** und den Ordner `extension` wählen.
 5. Die FIT-Werkstatt neu laden. Unter den Feldern steht dann „Erweiterung bereit“.
 
+**Aktualisieren:** neue Dateien in deinen Ordner kopieren, dann bei `chrome://extensions` an der Erweiterung auf ↻ (Neu laden) klicken.
+
 Du musst im selben Browser bei connect.garmin.com angemeldet sein. Aktivitäten anderer Personen gehen nur, wenn sie für dein Konto sichtbar sind.
 
 ---
