@@ -9,7 +9,7 @@
 
 ## Deutsch
 
-### Lauf ergänzen
+### Lücken füllen
 Uhr nach einer Pause nicht wieder gestartet? Die FIT-Werkstatt füllt die fehlenden Teile mit der Aufzeichnung einer Begleitperson:
 
 - **Strecke, GPS, Höhe, Tempo** kommen von der Begleitung (FIT, GPX mit Zeitstempeln oder die Aktivitätsdetails aus Garmin Connect als JSON). Verglichen wird nur, wo ihr wirklich zusammen gelaufen seid (< 30 m Abstand).
@@ -45,7 +45,7 @@ Alles läuft lokal im Browser. Es werden keine Dateien hochgeladen. Nur die Kart
 
 ## English
 
-### Complete a run
+### Fill gaps
 Forgot to restart your watch after a break? FIT-Werkstatt fills the missing parts with a companion's recording:
 
 - **Route, GPS, altitude, pace** come from the companion (FIT, GPX with timestamps, or the Garmin Connect activity details as JSON). Only sections where you actually ran together (< 30 m apart) are compared.
@@ -84,7 +84,7 @@ node test/make-demo.mjs <aktivitaet.fit> <ordner>   # Demo-Dateien mit kuenstlic
 
 - `js/fit-io.js`: FIT lesen/schreiben mit dem [Garmin FIT JavaScript SDK](https://github.com/garmin/fit-javascript-sdk). Das SDK wird wegen seiner Lizenz nicht mitgeliefert: Im Browser kommt es per Import-Map aus dem npm-Paket (jsDelivr), in Node aus `node_modules`.
 - `js/track.js`: FIT/GPX in eine einheitliche Spur
-- `js/modules/run-merge.js`: Logik „Lauf ergänzen“ (ohne DOM, in Node testbar)
+- `js/modules/run-merge.js`: Logik „Lücken füllen“ (ohne DOM, in Node testbar)
 - `js/modules/swim-edit.js`: Logik „Schwimmen“ (ohne DOM, in Node testbar)
 - `js/modules/strength-edit.js`: Logik „Krafttraining“ (ohne DOM, in Node testbar)
 - `js/modules/run-ui.js`: Oberfläche

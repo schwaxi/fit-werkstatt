@@ -3,8 +3,8 @@ const DICT = {
   de: {
     tagline: "Die Werkstatt für deine Garmin-Aktivitäten",
     privacy: "Alle Dateien werden nur in deinem Browser verarbeitet und nirgends hochgeladen. Nur die Kartenkacheln kommen von OpenStreetMap.",
-    tabRun: "Lauf ergänzen", tabSwim: "Schwimmen", tabStrength: "Krafttraining", soon: "bald",
-    runIntro: "Uhr vergessen wieder zu starten? Fehlende Teile deines Laufs werden mit der Aufzeichnung einer Begleitperson gefüllt: Strecke, GPS und Tempo von ihr, Puls und Schrittfrequenz passend zu dir.",
+    tabRun: "Lücken füllen", tabSwim: "Schwimmen", tabStrength: "Krafttraining", soon: "bald",
+    runIntro: "Uhr vergessen wieder zu starten? Fehlende Teile deiner Aktivität werden mit der Aufzeichnung einer Begleitperson gefüllt: Strecke, GPS und Tempo von ihr, Puls und Schrittfrequenz passend zu dir.",
     dropMine: "Meine Aktivität", dropMineHint: "FIT-Datei aus Garmin Connect (Original exportieren)",
     dropCol: "Aktivität der Begleitung", dropColHint: "FIT, GPX oder Garmin-Connect-JSON (Aktivitätsdetails). Notfalls auch eine Route ohne Zeit.",
     dropMon: "Alltagspuls der Uhr (optional)", dropMonHint: "Monitor-Dateien aus GARMIN/Monitor auf der Uhr, mehrere möglich",
@@ -67,8 +67,8 @@ const DICT = {
   en: {
     tagline: "The workshop for your Garmin activities",
     privacy: "All files are processed only in your browser and never uploaded. Only the map tiles come from OpenStreetMap.",
-    tabRun: "Complete a run", tabSwim: "Swimming", tabStrength: "Strength", soon: "soon",
-    runIntro: "Forgot to restart your watch? Missing parts of your run are filled with a companion's recording: route, GPS and pace from them, heart rate and cadence adapted to you.",
+    tabRun: "Fill gaps", tabSwim: "Swimming", tabStrength: "Strength", soon: "soon",
+    runIntro: "Forgot to restart your watch? Missing parts of your activity are filled with a companion's recording: route, GPS and pace from them, heart rate and cadence adapted to you.",
     dropMine: "My activity", dropMineHint: "FIT file from Garmin Connect (Export Original)",
     dropCol: "Companion's activity", dropColHint: "FIT, GPX or Garmin Connect JSON (activity details). A route without times works as a fallback.",
     dropMon: "Watch all-day heart rate (optional)", dropMonHint: "Monitor files from GARMIN/Monitor on the watch, several allowed",
