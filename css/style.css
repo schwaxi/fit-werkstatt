@@ -160,3 +160,28 @@ ol.howto { padding-left: 20px; line-height: 1.6; font-size: .92rem; }
 .btn2:disabled { opacity: .45; cursor: not-allowed; }
 .opt { display: flex; gap: 8px; align-items: flex-start; font-size: .85rem; margin-top: 10px; }
 @media (max-width: 900px) { .sw-grid { grid-template-columns: 1fr; } .sw-side { position: static; } .sw-list { max-height: none; } }
+
+/* Krafttraining */
+.kr-list { max-height: 72vh; overflow-y: auto; border-top: 1px solid var(--line); user-select: none; }
+.kr-row { display: grid; grid-template-columns: 2em 3.4em minmax(0, 3.2fr) 3.2em 4.2em minmax(40px, 1fr) 3.2em 3.6em; gap: 8px; align-items: center; padding: 4px 6px; font-size: .86rem; cursor: pointer; border-radius: 4px; border-bottom: 1px solid #f0ede7; }
+.kr-row:hover { background: #f1eee8; }
+.kr-row.sel { background: #fde7d4; outline: 1px solid var(--fill); }
+.kr-row.rest { color: var(--muted); font-size: .78rem; padding: 1px 6px; }
+.kr-row .no { text-align: right; color: var(--muted); }
+.kr-row .tm, .kr-row .hr { color: var(--muted); font-variant-numeric: tabular-nums; }
+.kr-row .ex { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.kr-row:not(.rest) .ex { font-weight: 600; }
+.kr-row .rp, .kr-row .wt, .kr-row .du { text-align: right; font-variant-numeric: tabular-nums; }
+.kr-row .chg { color: var(--fill); font-style: normal; }
+.kr-act { background: #8f7fd6; }
+.kr-row.rest .track { height: 6px; }
+.kr-lbl { font-size: .82rem; color: var(--muted); display: block; margin-bottom: 4px; }
+#kr-q { width: 100%; font: inherit; padding: 6px 8px; }
+.kr-alts { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0; align-items: center; }
+.kr-alts small { width: 100%; }
+.kr-res { max-height: 210px; overflow-y: auto; margin: 6px 0 10px; display: grid; }
+.kr-res button { text-align: left; font: inherit; font-size: .84rem; background: none; border: none; border-bottom: 1px solid #f0ede7; padding: 5px 4px; cursor: pointer; }
+.kr-res button:hover:not(:disabled) { background: #fde7d4; }
+#kr-reps, #kr-weight { width: 5.5em; }
+.kr-ex { margin-top: 10px; font-size: .84rem; }
+@media (max-width: 900px) { .kr-list { max-height: none; } .kr-row { grid-template-columns: 1.6em minmax(0, 1fr) 3em 4em 3em; } .kr-row .tm, .kr-row .track, .kr-row .hr { display: none; } }

@@ -35,11 +35,11 @@ Jede Bahn als waagrechter Balken (eine Zeile pro Bahn, auch bei langen Einheiten
 - **Beckenlänge** ändern
 - Rückgängig (Strg+Z), Runden, Sitzung, SWOLF, Tempo werden neu berechnet
 
+### Krafttraining
+Eine Zeile pro Satz bzw. Pause. Übung ändern (Suche über alle Garmin-Übungen, dazu die weiteren Vorschläge der Uhr), Wiederholungen und Gewicht setzen, alle Sätze mit gleicher Übung auf einmal ändern, Sätze teilen, zusammenführen, als Pause oder Satz markieren. Puls-Zonen je Satz und Sitzungswerte werden neu berechnet.
+
 ### Datenschutz
 Alles läuft lokal im Browser. Es werden keine Dateien hochgeladen. Nur die Kartenkacheln kommen von OpenStreetMap.
-
-### Geplant
-- Krafttraining: Übungen und Sätze bearbeiten und in die FIT-Datei zurückschreiben
 
 ---
 
@@ -61,6 +61,9 @@ The result is a new FIT file to import into Garmin Connect ("Import Data"). Then
 ### Swimming (pool)
 Every length as a horizontal bar (one row per length, easy to use even for long sessions), coloured by stroke, laps as headings. Split or merge lengths, mark as rest, change stroke, regroup laps, change pool length, undo (Ctrl+Z). Laps, session, SWOLF and pace are recalculated.
 
+### Strength
+One row per set or rest. Change the exercise (search all Garmin exercises, plus the watch's other suggestions), set reps and weight, change all sets with the same exercise at once, split, merge, mark as rest or set. Heart rate zones per set and session values are recalculated.
+
 ### Privacy
 Everything runs locally in your browser. No files are uploaded. Only the map tiles are loaded from OpenStreetMap.
 
@@ -75,6 +78,7 @@ python -m http.server 8000        # dann / then http://localhost:8000
 npm install                       # FIT SDK fuer die Tests / FIT SDK for tests
 node test/run-merge.test.mjs <aktivitaet.fit>
 node test/swim-edit.test.mjs <schwimmen.fit>
+node test/strength-edit.test.mjs <krafttraining.fit>
 node test/make-demo.mjs <aktivitaet.fit> <ordner>   # Demo-Dateien mit kuenstlicher Luecke
 ```
 
@@ -82,6 +86,7 @@ node test/make-demo.mjs <aktivitaet.fit> <ordner>   # Demo-Dateien mit kuenstlic
 - `js/track.js`: FIT/GPX in eine einheitliche Spur
 - `js/modules/run-merge.js`: Logik „Lauf ergänzen“ (ohne DOM, in Node testbar)
 - `js/modules/swim-edit.js`: Logik „Schwimmen“ (ohne DOM, in Node testbar)
+- `js/modules/strength-edit.js`: Logik „Krafttraining“ (ohne DOM, in Node testbar)
 - `js/modules/run-ui.js`: Oberfläche
 
 Garmin, Garmin Connect und FIT sind Marken von Garmin Ltd. Dieses Projekt steht in keiner Verbindung zu Garmin.

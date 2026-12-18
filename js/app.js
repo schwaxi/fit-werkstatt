@@ -1,6 +1,7 @@
 import { applyStatic, setLang, getLang, onLang } from "./i18n.js";
 import { initRun } from "./modules/run-ui.js";
 import { initSwim } from "./modules/swim-ui.js";
+import { initStrength } from "./modules/strength-ui.js";
 
 function markLang() {
   document.querySelectorAll("[data-lang]").forEach((b) => b.classList.toggle("active", b.dataset.lang === getLang()));
@@ -18,3 +19,4 @@ applyStatic();
 markLang();
 initRun();
 initSwim();
+initStrength();
