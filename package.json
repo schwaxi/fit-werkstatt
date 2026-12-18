@@ -1,0 +1,11 @@
+{
+  "name": "fit-werkstatt",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node test/run-merge.test.mjs"
+  },
+  "devDependencies": {
+    "@garmin/fitsdk": "21.223.0"
+  }
+}

@@ -1,0 +1,70 @@
+# 🔧 FIT-Werkstatt
+
+**DE** · Die Werkstatt für deine Garmin-Aktivitäten, direkt im Browser.
+**EN** · The workshop for your Garmin activities, right in your browser.
+
+👉 https://schwaxi.github.io/fit-werkstatt/
+
+---
+
+## Deutsch
+
+### Lauf ergänzen
+Uhr nach einer Pause nicht wieder gestartet? Die FIT-Werkstatt füllt die fehlenden Teile mit der Aufzeichnung einer Begleitperson:
+
+- **Strecke, GPS, Höhe, Tempo** kommen von der Begleitung (FIT oder GPX mit Zeitstempeln, z. B. Strava „GPX exportieren“).
+- **Puls**, in dieser Reihenfolge:
+  1. echter Brustgurt-Puls, falls er in deiner FIT-Datei gespeichert ist,
+  2. Alltagspuls der Uhr (Monitor-Dateien aus `GARMIN/Monitor`),
+  3. hochgerechnet aus dem Puls der Begleitung, anhand der gemeinsam gelaufenen Abschnitte.
+- **Schrittfrequenz:** aus der Begleitung, umgerechnet mit eurem Verhältnis aus den gemeinsamen Abschnitten.
+- Du wählst selbst, welche Abschnitte ergänzt werden. Wo die Begleitung länger gelaufen ist, kannst du das z. B. weglassen.
+- Runden werden neu berechnet, Distanz, Zeit und Durchschnittswerte angepasst.
+
+Ergebnis: eine neue FIT-Datei, die du in Garmin Connect importierst („Daten importieren“). Danach die alte Aktivität löschen.
+
+### Datenschutz
+Alles läuft lokal im Browser. Es werden keine Dateien hochgeladen. Nur die Kartenkacheln kommen von OpenStreetMap.
+
+### Geplant
+- Schwimmen: Bahnen und Runden grafisch bearbeiten (teilen, zusammenführen, korrigieren)
+- Krafttraining: Übungen und Sätze bearbeiten und in die FIT-Datei zurückschreiben
+
+---
+
+## English
+
+### Complete a run
+Forgot to restart your watch after a break? FIT-Werkstatt fills the missing parts with a companion's recording:
+
+- **Route, GPS, altitude, pace** come from the companion (FIT, or GPX with timestamps such as Strava's "Export GPX").
+- **Heart rate**, in this order: real chest strap data stored in your FIT file → the watch's all-day heart rate (monitor files from `GARMIN/Monitor`) → estimated from the companion's heart rate using the sections you ran together.
+- **Cadence:** from the companion, scaled by your ratio from the shared sections.
+- You choose which sections to fill, e.g. leave out the extra kilometres your companion kept running.
+- Laps are recalculated, distance, time and averages updated.
+
+The result is a new FIT file to import into Garmin Connect ("Import Data"). Then delete the old activity.
+
+### Privacy
+Everything runs locally in your browser. No files are uploaded. Only the map tiles are loaded from OpenStreetMap.
+
+---
+
+## Entwicklung / Development
+
+Reines HTML/JavaScript ohne Build-Schritt. / Plain HTML/JavaScript, no build step.
+
+```bash
+python -m http.server 8000        # dann / then http://localhost:8000
+npm install                       # FIT SDK fuer die Tests / FIT SDK for tests
+node test/run-merge.test.mjs <aktivitaet.fit>
+node test/make-demo.mjs <aktivitaet.fit> <ordner>   # Demo-Dateien mit kuenstlicher Luecke
+```
+
+- `js/fit-io.js`: FIT lesen/schreiben mit dem [Garmin FIT JavaScript SDK](https://github.com/garmin/fit-javascript-sdk). Das SDK wird wegen seiner Lizenz nicht mitgeliefert: Im Browser kommt es per Import-Map aus dem npm-Paket (jsDelivr), in Node aus `node_modules`.
+- `js/track.js`: FIT/GPX in eine einheitliche Spur
+- `js/modules/run-merge.js`: Logik „Lauf ergänzen“ (ohne DOM, in Node testbar)
+- `js/modules/run-ui.js`: Oberfläche
+
+Garmin, Garmin Connect und FIT sind Marken von Garmin Ltd. Dieses Projekt steht in keiner Verbindung zu Garmin.
+Garmin, Garmin Connect and FIT are trademarks of Garmin Ltd. This project is not affiliated with Garmin.

@@ -1,0 +1,18 @@
+import { applyStatic, setLang, getLang, onLang } from "./i18n.js";
+import { initRun } from "./modules/run-ui.js";
+
+function markLang() {
+  document.querySelectorAll("[data-lang]").forEach((b) => b.classList.toggle("active", b.dataset.lang === getLang()));
+}
+document.querySelectorAll("[data-lang]").forEach((b) => b.addEventListener("click", () => setLang(b.dataset.lang)));
+onLang(markLang);
+
+document.querySelectorAll(".tab").forEach((tab) => tab.addEventListener("click", () => {
+  document.querySelectorAll(".tab").forEach((x) => x.classList.toggle("active", x === tab));
+  document.querySelectorAll(".panel").forEach((p) => (p.hidden = p.id !== "tab-" + tab.dataset.tab));
+}));
+
+document.documentElement.lang = getLang();
+applyStatic();
+markLang();
+initRun();
