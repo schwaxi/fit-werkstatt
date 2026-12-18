@@ -80,6 +80,8 @@ main { padding-top: 14px; padding-bottom: 30px; }
 .badge.warn { background: #fff4e5; color: #a65b00; }
 .ranges { display: grid; grid-template-columns: auto 1fr auto; gap: 4px 10px; align-items: center; font-size: .85rem; color: var(--muted); }
 .ranges input { width: 100%; accent-color: var(--fill); }
+.ranges [hidden] { display: none; }
+.ranges select { max-width: 100%; }
 .ranges output { font-variant-numeric: tabular-nums; min-width: 70px; text-align: right; color: var(--ink); }
 
 .opts { display: grid; gap: 8px; font-size: .92rem; }

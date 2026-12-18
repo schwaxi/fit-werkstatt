@@ -18,6 +18,7 @@ Uhr nach einer Pause nicht wieder gestartet? Die FIT-Werkstatt füllt die fehlen
   2. Alltagspuls der Uhr (Monitor-Dateien aus `GARMIN/Monitor`),
   3. hochgerechnet aus dem Puls der Begleitung, anhand der gemeinsam gelaufenen Abschnitte.
 - **Schrittfrequenz:** aus der Begleitung, umgerechnet mit eurem Verhältnis aus den gemeinsamen Abschnitten.
+- **Nicht gemeinsam gelaufen?** Dann wird nach der Strecke zugeordnet: die Strecke der Begleitung zwischen deinem Stopp- und Wiederstart-Punkt, ihr Tempoverlauf auf deine Lückendauer umgerechnet (z. B. „Du warst hier 9 % schneller“).
 - Du wählst selbst, welche Abschnitte ergänzt werden. Wo die Begleitung länger gelaufen ist, kannst du das z. B. weglassen.
 - Runden werden neu berechnet, Distanz, Zeit und Durchschnittswerte angepasst.
 - **Notlösung ohne Zeitstempel:** Eine reine Strecke (z. B. Strava-Route einer fremden Aktivität) geht auch. Die Strecke zwischen deinem Stopp- und Wiederstart-Punkt wird übernommen, die Zeit nach der Steigung verteilt (aus deinen eigenen Abschnitten gelernt), eine Stehzeit am Anfang ist einstellbar.
@@ -41,6 +42,7 @@ Forgot to restart your watch after a break? FIT-Werkstatt fills the missing part
 - **Route, GPS, altitude, pace** come from the companion (FIT, GPX with timestamps, or the Garmin Connect activity details as JSON). Only sections where you actually ran together (< 30 m apart) are compared.
 - **Heart rate**, in this order: real chest strap data stored in your FIT file → the watch's all-day heart rate (monitor files from `GARMIN/Monitor`) → estimated from the companion's heart rate using the sections you ran together.
 - **Cadence:** from the companion, scaled by your ratio from the shared sections.
+- **Didn't run together?** Then sections are mapped by route: the companion's route between your stop and restart points, with their pace profile fitted to your gap duration (e.g. "you were 9 % faster here").
 - You choose which sections to fill, e.g. leave out the extra kilometres your companion kept running.
 - Laps are recalculated, distance, time and averages updated.
 - **Fallback without timestamps:** a plain route (e.g. a Strava route of someone else's activity) also works. The route between your stop and restart points is used, time is distributed by gradient (learned from your own sections), and a standing time at the start can be set.

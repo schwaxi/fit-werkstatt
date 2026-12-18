@@ -80,7 +80,8 @@ function estimateOffset(mine, colRaw) {
   const c0 = bestC;
   for (let o = -180; o <= 180; o++) { const c = cost(o); if (c < bestC) { bestC = c; best = o; } }
   // Uhrzeit der Uhren ist GPS-genau: nur verschieben, wenn es deutlich besser passt
-  return c0 - bestC > 2 ? best : 0;
+  // Nur verschieben, wenn wir dann wirklich beisammen sind (sonst Zufallstreffer bei getrennten Laeufen)
+  return c0 - bestC > 2 && bestC < 20 ? best : 0;
 }
 
 function linreg(pairs) {
@@ -165,20 +166,31 @@ export function analyze(mineFit, colTrack, opts = {}) {
     const a = col[0].t, b = t0;
     segments.push({ kind: "before", min: a, max: b, a, b, dist: distBetween(a, b), selected: false, strap: strapCoverage(a, b), edge: edge(b) });
   }
+  const posAt = (t, dir) => { const c = mine.filter((p) => p.lat != null && (dir < 0 ? p.t <= t : p.t >= t)); return dir < 0 ? c.at(-1) : c[0]; };
+  const vRun = mine.filter((p) => p.speed > 1.8).map((p) => p.speed);
+  const vMine = vRun.length ? median(vRun) : 3;
   for (const q of pauses) {
     const n = col.filter((p) => p.t > q.p1 && p.t < q.p2).length;
-    if (!n) continue;
-    const dist = distBetween(q.p1, q.p2);
     const e1 = edge(q.p1), e2 = edge(q.p2);
-    const edgeMax = Math.max(e1 ?? 0, e2 ?? 0);
-    // vorauswaehlen nur, wenn wir an beiden Raendern beisammen waren
-    segments.push({ kind: "gap", min: q.p1, max: q.p2, a: q.p1, b: q.p2, dist, selected: dist >= 100 && edgeMax < 50, strap: strapCoverage(q.p1, q.p2), edge: edgeMax });
+    const edgeMax = e1 == null && e2 == null ? null : Math.max(e1 ?? 0, e2 ?? 0);
+    const spatial = hasPos ? findSpatial(col, posAt(q.p1, -1), posAt(q.p2, 1), q.p2 - q.p1, vMine) : null;
+    if (!n && !spatial) continue;
+    const timeOk = n > 0 && (edgeMax == null || edgeMax < 50);
+    const sg = { kind: "gap", min: q.p1, max: q.p2, a: q.p1, b: q.p2, strap: strapCoverage(q.p1, q.p2), edge: edgeMax, spatial,
+      mode: timeOk || !spatial ? "time" : "spatial" };
+    sg.dist = sg.mode === "spatial" ? spatial.dist * factor : distBetween(q.p1, q.p2);
+    if (!spatial && sg.dist < 20) continue; // Begleitung stand auch / keine Daten: nichts zu ergaenzen
+    // vorauswaehlen nur, wenn wir an beiden Raendern beisammen waren oder die Strecke raeumlich gefunden wurde
+    sg.selected = sg.dist >= 100 && (timeOk || sg.mode === "spatial");
+    segments.push(sg);
   }
   if (col.at(-1).t > t1 + 10) {
     const a = t1, b = col.at(-1).t;
     segments.push({ kind: "after", min: a, max: b, a, b, dist: distBetween(a, b), selected: false, strap: strapCoverage(a, b), edge: edge(a) });
   }
   segments.forEach((sg, i) => (sg.id = i));
+  const anTmp = { col, colAt };
+  segments.forEach((sg) => { if (sg.mode === "spatial") synthSpatial(anTmp, sg); });
 
   return {
     mine, col, colAt, colDevice: colTrack.device, colKind: colTrack.kind,
@@ -186,6 +198,59 @@ export function analyze(mineFit, colTrack, opts = {}) {
     overlapSeconds: togetherSec,
     hasColHr: col.some((p) => p.hr > 0), hasColCad: col.some((p) => p.cad > 0),
   };
+}
+
+// ---------------------------------------------------------------- Raeumliche Zuordnung
+// Wenn wir nicht gemeinsam gelaufen sind: Strecke der Begleitung zwischen MEINEM Stopp-
+// und Wiederstart-Punkt nehmen und ihren Tempoverlauf auf meine Lueckendauer stauchen/strecken.
+
+function findSpatial(col, A, B, gapDur, vMine) {
+  if (!A || !B) return null;
+  let best = null;
+  for (const a of routeMatches(col, A)) for (const b of routeMatches(col, B)) {
+    if (b.i <= a.i) continue;
+    const dist = col[b.i].dist - col[a.i].dist, colDur = col[b.i].t - col[a.i].t;
+    if (dist < 50 || colDur <= 0) continue;
+    const v = dist / gapDur;
+    if (v < 0.5 || v > 7) continue;
+    let jump = false;
+    for (let i = a.i + 1; i <= b.i && !jump; i++) jump = col[i].dist - col[i - 1].dist > 200;
+    if (jump) continue;
+    const score = Math.abs(Math.log(v / vMine)) + 0.5 * Math.abs(Math.log(colDur / gapDur));
+    if (!best || score < best.score) best = { i1: a.i, i2: b.i, dist, colDur, score };
+  }
+  return best;
+}
+
+function synthSpatial(an, s) {
+  const { col, colAt } = an, c = s.spatial;
+  const p1 = s.min, p2 = s.max, k = c.colDur / (p2 - p1), ta = col[c.i1].t;
+  const mk = (tt) => {
+    const t = ta + (tt - p1) * k;
+    const lat = colAt(t, "lat");
+    if (lat == null) return null; // Begleitung hatte hier selbst Pause
+    const sp = colAt(t, "speed");
+    return { t: tt, lat, lon: colAt(t, "lon"), alt: colAt(t, "alt"), dist: colAt(t, "dist"), speed: sp != null ? sp * k : null, hr: colAt(t, "hr"), cad: colAt(t, "cad") };
+  };
+  const pts = [mk(p1)];
+  for (let t = Math.floor(p1) + 1; t < p2; t++) pts.push(mk(t));
+  pts.push(mk(p2));
+  s.pts = pts.filter(Boolean);
+  s.at = makeSampler(s.pts, 1e9);
+  s.paceRatio = k; // > 1: ich war schneller als die Begleitung
+}
+
+/** Zuordnung eines Abschnitts umschalten: "time" (gleiche Uhrzeit) oder "spatial" (nach Strecke). */
+export function setSegMode(an, s, mode) {
+  if (mode === "spatial" && s.spatial) {
+    s.mode = "spatial"; s.a = s.min; s.b = s.max;
+    synthSpatial(an, s);
+    s.dist = s.spatial.dist * (an.factor ?? 1);
+  } else {
+    s.mode = "time"; delete s.pts; delete s.at; delete s.paceRatio;
+    const ca = an.colAt(s.a, "dist"), cb = an.colAt(s.b, "dist");
+    s.dist = ca != null && cb != null ? Math.max(0, cb - ca) * an.factor : 0;
+  }
 }
 
 // ---------------------------------------------------------------- Routen-Modus

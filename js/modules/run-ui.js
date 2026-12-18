@@ -2,7 +2,7 @@
 import { t, getLang, onLang, applyStatic } from "../i18n.js";
 import { readFit, writeFit } from "../fit-io.js";
 import { trackFromFile } from "../track.js";
-import { analyze, buildMerge, monitorHrFromFit, setStand, setGradeMode, setRouteCandidate } from "./run-merge.js";
+import { analyze, buildMerge, monitorHrFromFit, setStand, setGradeMode, setRouteCandidate, setSegMode } from "./run-merge.js";
 import { lineChart, smooth, timeAxis } from "../charts.js";
 
 const S = { mineFit: null, mineName: "", colTrack: null, monitor: [], monFiles: 0, an: null, res: null,
@@ -175,19 +175,31 @@ function renderSegments() {
           a: num(S.an.routePts[c.i1].dist / 1000, 1), b: num(S.an.routePts[c.i2].dist / 1000, 1) }))}</option>`).join("")}</select><span></span>
         <span></span><small>${esc(t("variantHint"))}</small><span></span>` : ""}
       </div>` : `<div class="ranges">
-        <span>${esc(t("from"))}</span><input type="range" data-k="a" min="${s.min}" max="${s.max}" step="1" value="${s.a}"><output data-o="a"></output>
-        <span>${esc(t("to"))}</span><input type="range" data-k="b" min="${s.min}" max="${s.max}" step="1" value="${s.b}"><output data-o="b"></output>
+        ${s.spatial ? `<span>${esc(t("mapping"))}</span><select data-k="mode">
+          <option value="time" ${s.mode === "time" ? "selected" : ""}>${esc(t("mapTime"))}</option>
+          <option value="spatial" ${s.mode === "spatial" ? "selected" : ""}>${esc(t("mapSpatial"))}</option></select><span></span>
+          <span></span><small data-spatial-info></small><span></span>` : ""}
+        <span data-tr>${esc(t("from"))}</span><input type="range" data-k="a" min="${s.min}" max="${s.max}" step="1" value="${s.a}"><output data-o="a"></output>
+        <span data-tr>${esc(t("to"))}</span><input type="range" data-k="b" min="${s.min}" max="${s.max}" step="1" value="${s.b}"><output data-o="b"></output>
       </div>`}
     </div>`).join("");
   box.querySelectorAll(".seg-row").forEach((row) => {
     const s = segs[row.dataset.id];
     const upd = () => {
       row.classList.toggle("on", s.selected);
+      if (s.spatial) {
+        const sp = s.mode === "spatial";
+        row.querySelectorAll("[data-tr], input[data-k=a], input[data-k=b], output[data-o=a], output[data-o=b]").forEach((el) => (el.hidden = sp));
+        const pr = s.paceRatio ? Math.round((s.paceRatio - 1) * 100) : null;
+        $("[data-spatial-info]", row).textContent = !sp ? "" : (pr == null ? "" : pr > 0 ? t("faster", { p: pr }) : pr < 0 ? t("slower", { p: -pr }) : t("same")) + " " + t("spatialHint");
+      }
       if (s.mode === "route") $("[data-o=stand]", row).textContent = fmtDur(s.stand) + " " + t("min");
       else { $("[data-o=a]", row).textContent = fmtClock(s.a); $("[data-o=b]", row).textContent = fmtClock(s.b); }
       const d = S.an.colAt ? segDist(s) : 0;
       $("[data-meta]", row).textContent = `${fmtClock(s.a)} – ${fmtClock(s.b)} · ${fmtDur(s.b - s.a)} ${t("min")} · ${fmtKm(d)}`;
     };
+    const ms = $("select[data-k=mode]", row);
+    if (ms) ms.onchange = () => { setSegMode(S.an, s, ms.value); row.querySelector("input[data-k=a]").value = s.a; row.querySelector("input[data-k=b]").value = s.b; upd(); recompute(); };
     const cs = $("select[data-k=cand]", row);
     if (cs) cs.onchange = () => { setRouteCandidate(S.an, s, Number(cs.value)); upd(); recompute(); };
     $("input[type=checkbox]", row).onchange = (e) => { s.selected = e.target.checked; upd(); recompute(); };
@@ -202,11 +214,12 @@ function renderSegments() {
   });
 }
 function segDist(s) {
-  if (s.mode === "route") return s.dist;
+  if (s.mode === "route" || s.mode === "spatial") return s.dist;
   const c = S.an.col, at = S.an.colAt;
   const cl = (x) => Math.min(c.at(-1).t, Math.max(c[0].t, x));
   const f = S.opts.distFactor ? S.an.factor : 1;
-  return Math.max(0, ((at(cl(s.b), "dist") ?? 0) - (at(cl(s.a), "dist") ?? 0)) * f);
+  const da = at(cl(s.a), "dist"), db = at(cl(s.b), "dist");
+  return da != null && db != null ? Math.max(0, (db - da) * f) : 0;
 }
 
 // ---------------------------------------------------------------- Berechnen

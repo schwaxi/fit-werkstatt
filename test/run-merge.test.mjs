@@ -6,7 +6,7 @@ import fs from "fs";
 import assert from "assert/strict";
 import { readFit, writeFit } from "../js/fit-io.js";
 import { trackFromFit, trackFromGpx } from "../js/track.js";
-import { analyze, buildMerge, setGradeMode } from "../js/modules/run-merge.js";
+import { analyze, buildMerge, setGradeMode, setSegMode } from "../js/modules/run-merge.js";
 
 const file = process.argv[2];
 if (!file) { console.log("Aufruf: node test/run-merge.test.mjs <aktivitaet.fit> [ausgabe.fit]"); process.exit(0); }
@@ -96,4 +96,23 @@ setGradeMode(anR, false); const eFlat = timeErr();
 setGradeMode(anR, true); const eGrade = timeErr();
 console.log("mittl. Zeitfehler: gleichmaessig", eFlat.toFixed(1), "s | nach Steigung", eGrade.toFixed(1), "s");
 assert.ok(eGrade <= eFlat * 1.05, "Steigungsmodell nicht schlechter");
+
+// Nicht gemeinsam gelaufen: Begleitung 10 % langsamer (gleicher Start, danach immer weiter zurueck)
+const slow = trackFromFit(orig);
+const s0 = slow.pts[0].t;
+slow.pts = slow.pts.map((p) => ({ ...p, t: s0 + (p.t - s0) * 1.1, speed: p.speed / 1.1, hr: p.hr ? p.hr - 8 : p.hr }));
+const anS = analyze(cut, slow);
+const segS = anS.segments.find((s) => Math.abs(s.min - T(before)) < 2);
+console.log("Langsamer: Versatz", anS.offset, "| Abschnitt", segS.mode, "Rand", segS.edge, "m", "Tempo-Verhaeltnis", segS.paceRatio?.toFixed(3), "| Strecke", segS.dist.toFixed(0), "m (wahr", cutDist.toFixed(0) + ")");
+assert.equal(segS.mode, "spatial", "raeumliche Zuordnung automatisch");
+assert.ok(segS.selected, "vorausgewaehlt");
+assert.ok(Math.abs(segS.paceRatio - 1.1) < 0.03, "Tempo-Verhaeltnis ~1,1");
+const resS = buildMerge(cut, anS, {});
+console.log("  Distanz", resS.summary.distance.toFixed(0), "Timer", resS.summary.timer, "(Original", orig.by.sessionMesgs[0].totalTimerTime.toFixed(0) + ")");
+assert.ok(Math.abs(resS.summary.distance - orig.by.sessionMesgs[0].totalDistance) < 40, "Distanz raeumlich");
+// Zum Vergleich falsch: zeitgleich
+setSegMode(anS, segS, "time");
+const resT = buildMerge(cut, anS, {});
+console.log("  zeitgleich (falsch) waere:", resT.summary.distance.toFixed(0), "m");
+setSegMode(anS, segS, "spatial");
 console.log("Alle Tests bestanden.");
