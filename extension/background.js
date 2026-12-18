@@ -30,7 +30,16 @@ async function get(op, id) {
   } catch (e) { log.push("tabs:" + String(e?.message ?? e).slice(0, 60)); }
   const login = log.some((l) => /login|401/.test(l));
   const nf = log.some((l) => /403|404/.test(l));
-  return { ok: false, error: login ? "login" : nf ? "not-found" : log.join(" | ") || "failed", log: log.join(" | ") };
+  const other = log.some((l) => /"/.test(l));
+  return { ok: false, error: other ? log.join(" | ") : login ? "login" : nf ? "not-found" : log.join(" | ") || "failed", log: log.join(" | ") };
+}
+
+// Nur ZIP ("PK") oder FIT (".FIT" ab Byte 8) gilt als Original; sonst kurze Beschreibung fuer die Meldung
+function checkBin(buf, ctype) {
+  const u = new Uint8Array(buf);
+  if (u.length > 12 && ((u[0] === 0x50 && u[1] === 0x4b) || String.fromCharCode(...u.subarray(8, 12)) === ".FIT")) return null;
+  const head = new TextDecoder().decode(u.subarray(0, 60)).replace(/\s+/g, " ").replace(/[^\x20-\x7e]/g, "?");
+  return `${(ctype || "?").split(";")[0]} ${u.length}B "${head}"`;
 }
 
 function b64(buf) {
@@ -55,14 +64,17 @@ async function directFetch(op, id, log) {
     ["gc-api", GC + "/gc-api/" + PATH[op](id), csrf ? { "connect-csrf-token": csrf } : {}],
     ["proxy", GC + "/modern/proxy/" + PATH[op](id), { NK: "NT", "DI-Backend": "connectapi.garmin.com" }],
   ];
+  if (op === "fit") tries.push(["proxy-csrf", GC + "/modern/proxy/" + PATH[op](id), { NK: "NT", ...(csrf ? { "connect-csrf-token": csrf } : {}) }],
+    ["gc-api-nk", GC + "/gc-api/" + PATH[op](id), { NK: "NT", ...(csrf ? { "connect-csrf-token": csrf } : {}) }]);
   for (const [tag, url, headers] of tries) {
     try {
       const r = await fetch(url, { headers: { Accept: op === "fit" ? "*/*" : "application/json", ...headers }, credentials: "include" });
       if (!r.ok) { log.push(`${tag}:${r.status}`); continue; }
       if (op === "fit") {
         const buf = await r.arrayBuffer();
-        if (buf.byteLength > 100) return { ok: true, b64: b64(buf), via: tag };
-        log.push(`${tag}:leer`); continue;
+        const bad = checkBin(buf, r.headers.get("content-type"));
+        if (!bad) return { ok: true, b64: b64(buf), via: tag };
+        log.push(`${tag}:${r.status} ${bad}`); continue;
       }
       const json = await r.json().catch(() => null);
       if (json?.metricDescriptors) return { ok: true, json, via: tag };
@@ -89,9 +101,10 @@ async function fetchInPage(q, op) {
       if (!r.ok) { last = String(r.status); continue; }
       if (op === "fit") {
         const u = new Uint8Array(await r.arrayBuffer()); let s = "";
+        const good = u.length > 12 && ((u[0] === 0x50 && u[1] === 0x4b) || String.fromCharCode(...u.subarray(8, 12)) === ".FIT");
+        if (!good) { last = "kein-fit " + (r.headers.get("content-type") || "?").split(";")[0] + " " + u.length + "B"; continue; }
         for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
-        if (u.length > 100) return { ok: true, b64: btoa(s), via: "tab" };
-        last = "leer"; continue;
+        return { ok: true, b64: btoa(s), via: "tab" };
       }
       const json = await r.json();
       if (json?.metricDescriptors) return { ok: true, json, via: "tab" };

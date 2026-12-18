@@ -82,7 +82,10 @@ export function mountLinkRow(dropId, kind) {
       let file;
       if (kind === "fit") {
         const raw = Uint8Array.from(atob(r.b64), (c) => c.charCodeAt(0));
-        file = new File([await unzipFit(raw)], `${id}.fit`);
+        const fit = await unzipFit(raw);
+        if (!(fit.length > 12 && String.fromCharCode(...fit.subarray(8, 12)) === ".FIT"))
+          return say("glFail", "kein FIT: " + new TextDecoder().decode(fit.subarray(0, 60)).replace(/\s+/g, " "), "err");
+        file = new File([fit], `${id}.fit`);
       } else file = new File([JSON.stringify(r.json)], `garmin_${id}.json`, { type: "application/json" });
       say("", ""); inp.value = "";
       give(dropId, file);
