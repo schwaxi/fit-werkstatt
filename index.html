@@ -26,7 +26,7 @@
     </div>
     <nav class="wrap tabs" role="tablist">
       <button class="tab active" data-tab="run" role="tab"><span data-i18n="tabRun"></span></button>
-      <button class="tab" data-tab="swim" role="tab"><span data-i18n="tabSwim"></span> <em data-i18n="soon"></em></button>
+      <button class="tab" data-tab="swim" role="tab"><span data-i18n="tabSwim"></span></button>
       <button class="tab" data-tab="strength" role="tab"><span data-i18n="tabStrength"></span> <em data-i18n="soon"></em></button>
     </nav>
   </header>
@@ -64,7 +64,18 @@
     </section>
 
     <section id="tab-swim" class="panel" hidden>
-      <div class="soon-card"><h2 data-i18n="swimTitle"></h2><p data-i18n="swimText"></p></div>
+      <p class="intro" data-i18n="swimIntro"></p>
+      <div class="drops one">
+        <label class="drop" id="drop-swim">
+          <input type="file" accept=".fit" hidden>
+          <span class="drop-dot mine"></span>
+          <strong data-i18n="dropSwim"></strong>
+          <small data-i18n="dropSwimHint"></small>
+          <span class="drop-state" data-i18n="choose"></span>
+        </label>
+      </div>
+      <p id="swim-error" class="error" hidden></p>
+      <div id="swim-work" hidden></div>
     </section>
     <section id="tab-strength" class="panel" hidden>
       <div class="soon-card"><h2 data-i18n="strengthTitle"></h2><p data-i18n="strengthText"></p></div>

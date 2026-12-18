@@ -25,11 +25,20 @@ Uhr nach einer Pause nicht wieder gestartet? Die FIT-Werkstatt füllt die fehlen
 
 Ergebnis: eine neue FIT-Datei, die du in Garmin Connect importierst („Daten importieren“). Danach die alte Aktivität löschen.
 
+### Schwimmen (Becken)
+Jede Bahn als waagrechter Balken (eine Zeile pro Bahn, auch bei langen Einheiten gut bedienbar), Farbe nach Lage, Runden als Überschriften.
+
+- Bahnen **teilen** (Wende nicht erkannt) oder **zusammenführen** (Wende zu viel)
+- als **Pause** markieren oder wieder als Bahn
+- **Lage** ändern (Freistil, Rücken, Brust, Delfin, Technik, Lagen)
+- **Runden** neu einteilen (neue Runde ab einer Bahn, Runde an vorige anhängen)
+- **Beckenlänge** ändern
+- Rückgängig (Strg+Z), Runden, Sitzung, SWOLF, Tempo werden neu berechnet
+
 ### Datenschutz
 Alles läuft lokal im Browser. Es werden keine Dateien hochgeladen. Nur die Kartenkacheln kommen von OpenStreetMap.
 
 ### Geplant
-- Schwimmen: Bahnen und Runden grafisch bearbeiten (teilen, zusammenführen, korrigieren)
 - Krafttraining: Übungen und Sätze bearbeiten und in die FIT-Datei zurückschreiben
 
 ---
@@ -49,6 +58,9 @@ Forgot to restart your watch after a break? FIT-Werkstatt fills the missing part
 
 The result is a new FIT file to import into Garmin Connect ("Import Data"). Then delete the old activity.
 
+### Swimming (pool)
+Every length as a horizontal bar (one row per length, easy to use even for long sessions), coloured by stroke, laps as headings. Split or merge lengths, mark as rest, change stroke, regroup laps, change pool length, undo (Ctrl+Z). Laps, session, SWOLF and pace are recalculated.
+
 ### Privacy
 Everything runs locally in your browser. No files are uploaded. Only the map tiles are loaded from OpenStreetMap.
 
@@ -62,12 +74,14 @@ Reines HTML/JavaScript ohne Build-Schritt. / Plain HTML/JavaScript, no build ste
 python -m http.server 8000        # dann / then http://localhost:8000
 npm install                       # FIT SDK fuer die Tests / FIT SDK for tests
 node test/run-merge.test.mjs <aktivitaet.fit>
+node test/swim-edit.test.mjs <schwimmen.fit>
 node test/make-demo.mjs <aktivitaet.fit> <ordner>   # Demo-Dateien mit kuenstlicher Luecke
 ```
 
 - `js/fit-io.js`: FIT lesen/schreiben mit dem [Garmin FIT JavaScript SDK](https://github.com/garmin/fit-javascript-sdk). Das SDK wird wegen seiner Lizenz nicht mitgeliefert: Im Browser kommt es per Import-Map aus dem npm-Paket (jsDelivr), in Node aus `node_modules`.
 - `js/track.js`: FIT/GPX in eine einheitliche Spur
 - `js/modules/run-merge.js`: Logik „Lauf ergänzen“ (ohne DOM, in Node testbar)
+- `js/modules/swim-edit.js`: Logik „Schwimmen“ (ohne DOM, in Node testbar)
 - `js/modules/run-ui.js`: Oberfläche
 
 Garmin, Garmin Connect und FIT sind Marken von Garmin Ltd. Dieses Projekt steht in keiner Verbindung zu Garmin.
