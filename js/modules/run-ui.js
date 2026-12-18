@@ -2,7 +2,7 @@
 import { t, getLang, onLang, applyStatic } from "../i18n.js";
 import { readFit, writeFit } from "../fit-io.js";
 import { trackFromFile } from "../track.js";
-import { analyze, buildMerge, monitorHrFromFit, setStand } from "./run-merge.js";
+import { analyze, buildMerge, monitorHrFromFit, setStand, setGradeMode } from "./run-merge.js";
 import { lineChart, smooth, timeAxis } from "../charts.js";
 
 const S = { mineFit: null, mineName: "", colTrack: null, monitor: [], monFiles: 0, an: null, res: null,
@@ -116,7 +116,9 @@ function renderWork() {
     </div>
     <div class="card"><h2 data-i18n="options"></h2>
       <div class="opts">
-        <label><input type="checkbox" id="o-factor" ${S.opts.distFactor ? "checked" : ""}> <span data-i18n="optFactor"></span></label>
+        ${an.mode === "route" ? `<label><input type="checkbox" id="o-grade" ${an.grade.on ? "checked" : ""}> <span data-i18n="optGrade"></span></label>
+        <small style="margin:-4px 0 4px 26px">${esc(t("gradeInfo", { a: num(an.grade.alpha / 0.6, 2) }))} (${esc(t(an.grade.source === "mine" ? "gradeMine" : "gradeDefault"))}). ${esc(t("gradeHelp"))}</small>` : ""}
+        <label ${an.mode === "route" ? "hidden" : ""}><input type="checkbox" id="o-factor" ${S.opts.distFactor ? "checked" : ""}> <span data-i18n="optFactor"></span></label>
         <label ${an.beats.length ? "" : "hidden"}><input type="checkbox" id="o-strap" ${S.opts.useStrap ? "checked" : ""}> <span data-i18n="optStrap"></span></label>
         <label><input type="checkbox" id="o-new" ${S.opts.markNew ? "checked" : ""}> <span data-i18n="optNew"></span></label>
         <label><span data-i18n="optLaps"></span>:
@@ -137,10 +139,12 @@ function renderWork() {
   <div class="card"><h2 data-i18n="charts"></h2>
     <div class="chart"><h3 data-i18n="hr"></h3><div id="c-hr"></div></div>
     <div class="chart"><h3 data-i18n="pace"></h3><div id="c-pace"></div></div>
+    <div class="chart"><h3 data-i18n="elev"></h3><div id="c-elev"></div></div>
   </div>
   <div class="card" id="result"></div>`;
   applyStatic(w);
   $("#o-laps").value = S.opts.lapMode;
+  if ($("#o-grade")) $("#o-grade").onchange = (e) => { setGradeMode(S.an, e.target.checked); recompute(); };
   $("#o-factor").onchange = (e) => { S.opts.distFactor = e.target.checked; recompute(); };
   $("#o-strap").onchange = (e) => { S.opts.useStrap = e.target.checked; recompute(); };
   $("#o-new").onchange = (e) => { S.opts.markNew = e.target.checked; recompute(); };
@@ -287,6 +291,13 @@ function renderCharts() {
       { pts: pace(S.an.col.map((p) => [p.t, p.speed * (S.opts.distFactor ? S.an.factor : 1)])), color: "#8a929b", width: 1, opacity: 0.8 },
       { pts: pace(S.an.mine.map((p) => [p.t, p.speed])), color: "#1f6fd1", gap: 10 },
       { pts: pace(fillPts.map(([m, r]) => [m.t, r.enhancedSpeed ?? r.speed])), color: "#e8741a", width: 2, gap: 30 },
+    ],
+  });
+  $("#c-elev").innerHTML = lineChart({
+    t0, t1, bands, height: 130, fmt: (v) => Math.round(v) + " m",
+    series: [
+      { pts: S.an.mine.map((p) => [p.t, p.alt]), color: "#1f6fd1", gap: 10 },
+      { pts: fillPts.map(([m, r]) => [m.t, r.enhancedAltitude ?? r.altitude]), color: "#e8741a", width: 2, gap: 30 },
     ],
   });
 }

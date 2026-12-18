@@ -20,7 +20,7 @@ Uhr nach einer Pause nicht wieder gestartet? Die FIT-Werkstatt füllt die fehlen
 - **Schrittfrequenz:** aus der Begleitung, umgerechnet mit eurem Verhältnis aus den gemeinsamen Abschnitten.
 - Du wählst selbst, welche Abschnitte ergänzt werden. Wo die Begleitung länger gelaufen ist, kannst du das z. B. weglassen.
 - Runden werden neu berechnet, Distanz, Zeit und Durchschnittswerte angepasst.
-- **Notlösung ohne Zeitstempel:** Eine reine Strecke (z. B. Strava-Route einer fremden Aktivität) geht auch. Die Strecke zwischen deinem Stopp- und Wiederstart-Punkt wird übernommen, die Zeit gleichmäßig verteilt, eine Stehzeit am Anfang ist einstellbar.
+- **Notlösung ohne Zeitstempel:** Eine reine Strecke (z. B. Strava-Route einer fremden Aktivität) geht auch. Die Strecke zwischen deinem Stopp- und Wiederstart-Punkt wird übernommen, die Zeit nach der Steigung verteilt (aus deinen eigenen Abschnitten gelernt), eine Stehzeit am Anfang ist einstellbar.
 
 Ergebnis: eine neue FIT-Datei, die du in Garmin Connect importierst („Daten importieren“). Danach die alte Aktivität löschen.
 
@@ -43,7 +43,7 @@ Forgot to restart your watch after a break? FIT-Werkstatt fills the missing part
 - **Cadence:** from the companion, scaled by your ratio from the shared sections.
 - You choose which sections to fill, e.g. leave out the extra kilometres your companion kept running.
 - Laps are recalculated, distance, time and averages updated.
-- **Fallback without timestamps:** a plain route (e.g. a Strava route of someone else's activity) also works. The route between your stop and restart points is used, time is spread evenly, and a standing time at the start can be set.
+- **Fallback without timestamps:** a plain route (e.g. a Strava route of someone else's activity) also works. The route between your stop and restart points is used, time is distributed by gradient (learned from your own sections), and a standing time at the start can be set.
 
 The result is a new FIT file to import into Garmin Connect ("Import Data"). Then delete the old activity.
 

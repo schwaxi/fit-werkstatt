@@ -6,7 +6,7 @@ import fs from "fs";
 import assert from "assert/strict";
 import { readFit, writeFit } from "../js/fit-io.js";
 import { trackFromFit, trackFromGpx } from "../js/track.js";
-import { analyze, buildMerge } from "../js/modules/run-merge.js";
+import { analyze, buildMerge, setGradeMode } from "../js/modules/run-merge.js";
 
 const file = process.argv[2];
 if (!file) { console.log("Aufruf: node test/run-merge.test.mjs <aktivitaet.fit> [ausgabe.fit]"); process.exit(0); }
@@ -79,4 +79,21 @@ const resR = buildMerge(cut, anR, {});
 console.log("Route: Abschnitt", segR.dist.toFixed(0), "m (wahr", cutDist.toFixed(0) + ")", "Distanz", resR.summary.distance.toFixed(0), "Puls", resR.hrStats);
 assert.ok(Math.abs(segR.dist - cutDist) < 40, "Routen-Distanz");
 assert.equal(readFit(writeFit(resR.list)).errors.length, 0);
+
+// Tempo nach Steigung: Zeitpunkte in der Luecke gegen die echten Zeiten (alle 100 m)
+console.log("Steigungs-Einfluss", anR.grade.alpha.toFixed(2), anR.grade.source, "(n=" + anR.grade.n + ")");
+const truePts = trackFromFit(orig).pts.filter((p) => p.t > T(before) && p.t < T(afterR));
+const timeErr = () => {
+  const P = segR.pts, d0 = P[0].dist, md0 = truePts[0].dist; let s = 0, n = 0;
+  for (const tp of truePts) {
+    if ((tp.dist - md0) % 100 > 3) continue;
+    const want = tp.dist - md0 + d0; const q = P.find((p) => p.dist >= want); if (!q) continue;
+    s += Math.abs(q.t - tp.t); n++;
+  }
+  return s / n;
+};
+setGradeMode(anR, false); const eFlat = timeErr();
+setGradeMode(anR, true); const eGrade = timeErr();
+console.log("mittl. Zeitfehler: gleichmaessig", eFlat.toFixed(1), "s | nach Steigung", eGrade.toFixed(1), "s");
+assert.ok(eGrade <= eFlat * 1.05, "Steigungsmodell nicht schlechter");
 console.log("Alle Tests bestanden.");

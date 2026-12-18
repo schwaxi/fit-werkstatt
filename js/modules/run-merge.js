@@ -191,24 +191,85 @@ function routeMatches(route, q, maxOff = 40) {
   return out;
 }
 
-function synthRoute(route, s) {
+// Energiekosten des Laufens je nach Steigung g (Anteil, 0.05 = 5 %), Minetti et al. 2002, J/(kg*m)
+const minetti = (g) => { g = clamp(g, -0.35, 0.35); return 155.4 * g ** 5 - 30.4 * g ** 4 - 43.3 * g ** 3 + 46.3 * g ** 2 + 19.5 * g + 3.6; };
+const GRADE_DEFAULT = 0.6;   // Standard-Einfluss (gedaempft, aehnlich steigungsbereinigtem Tempo)
+const GRADE_WIN = 40;        // Steigung ueber +-40 m geglaettet
+/** Tempo-Faktor (>1 = langsamer) fuer Steigung g bei Einfluss alpha. */
+export const paceFactor = (g, alpha) => clamp(1 + alpha * (minetti(g) / 3.6 - 1), 0.7, 2.5);
+
+/** Hoehe nach Distanz (linear interpoliert, an den Raendern geklemmt). */
+function altByDist(pts) {
+  const P = pts.filter((p) => p.alt != null && p.dist != null).sort((a, b) => a.dist - b.dist);
+  if (P.length < 2) return null;
+  return (d) => {
+    if (d <= P[0].dist) return P[0].alt;
+    if (d >= P.at(-1).dist) return P.at(-1).alt;
+    let lo = 0, hi = P.length - 1;
+    while (hi - lo > 1) { const m = (lo + hi) >> 1; if (P[m].dist <= d) lo = m; else hi = m; }
+    const a = P[lo], b = P[hi];
+    return b.dist > a.dist ? a.alt + (b.alt - a.alt) * (d - a.dist) / (b.dist - a.dist) : a.alt;
+  };
+}
+const gradeAt = (altAt, d) => (altAt(d + GRADE_WIN) - altAt(d - GRADE_WIN)) / (2 * GRADE_WIN);
+
+/**
+ * Wie stark beeinflusst die Steigung dein Tempo? Aus den eigenen Laufabschnitten gelernt:
+ * alpha so, dass Tempo/Median-Tempo - 1 ~ alpha * (Kosten(g)/Kosten(0) - 1).
+ */
+export function learnGradeAlpha(mine, pauses) {
+  const altAt = altByDist(mine);
+  if (!altAt) return { alpha: GRADE_DEFAULT, source: "default", n: 0 };
+  const run = mine.filter((p) => p.dist != null && p.speed > 1.8 && !pauses.some((q) => p.t > q.p1 - 20 && p.t < q.p2 + 20));
+  if (run.length < 300) return { alpha: GRADE_DEFAULT, source: "default", n: 0 };
+  // Tempo ueber +-15 s glaetten
+  const sm = run.map((p, i) => { let s = 0, n = 0; for (let j = Math.max(0, i - 15); j <= Math.min(run.length - 1, i + 15); j++) if (Math.abs(run[j].t - p.t) <= 15) { s += 1000 / run[j].speed; n++; } return s / n; });
+  const med = median(sm);
+  let smy = 0, smm = 0, steep = 0;
+  run.forEach((p, i) => {
+    if (i % 5) return;
+    const g = gradeAt(altAt, p.dist), m = minetti(g) / 3.6 - 1, y = sm[i] / med - 1;
+    if (Math.abs(y) > 0.6) return; // Ausreisser (Ampel, Gehen)
+    smy += m * y; smm += m * m; if (Math.abs(g) > 0.03) steep++;
+  });
+  if (steep < 40 || smm <= 0) return { alpha: GRADE_DEFAULT, source: "default", n: steep };
+  return { alpha: clamp(smy / smm, 0.2, 1.2), source: "mine", n: steep };
+}
+
+function synthRoute(an, s) {
+  const route = an.routePts, gr = an.grade;
   const { i1, i2, min: p1, max: p2 } = s;
   const stand = clamp(s.stand ?? 0, 0, (p2 - p1) - 1);
-  const d1 = route[i1].dist, d2 = route[i2].dist;
-  const t0 = p1 + stand, v = (d2 - d1) / (p2 - t0);
+  const t0 = p1 + stand, dur = p2 - t0;
+  // Gewicht (relative Zeit pro Meter) je Routenschritt
+  const D = [], W = [];
+  for (let i = i1; i <= i2; i++) D.push(route[i].dist);
+  for (let j = 0; j < D.length - 1; j++) {
+    W.push(gr?.on && an.routeAltAt ? paceFactor(gradeAt(an.routeAltAt, (D[j] + D[j + 1]) / 2), gr.alpha) : 1);
+  }
+  const T = [0];
+  for (let j = 0; j < W.length; j++) T.push(T[j] + (D[j + 1] - D[j]) * W[j]);
+  const scale = T.at(-1) > 0 ? dur / T.at(-1) : 1;
   const pts = [];
-  let k = i1;
+  let j = 0;
   const at = (t) => {
-    const d = d1 + (t - t0) * v;
-    while (k < i2 - 1 && route[k + 1].dist < d) k++;
-    const a = route[k], b = route[k + 1] ?? a;
+    const tau = (t - t0) / scale;
+    while (j < W.length - 1 && T[j + 1] < tau) j++;
+    const segT = T[j + 1] - T[j];
+    const ft = segT > 0 ? clamp((tau - T[j]) / segT, 0, 1) : 0;
+    const d = D[j] + (D[j + 1] - D[j]) * ft;
+    const a = route[i1 + j], b = route[i1 + j + 1] ?? a;
     const f = b.dist > a.dist ? clamp((d - a.dist) / (b.dist - a.dist), 0, 1) : 0;
     const alt = a.alt != null && b.alt != null ? a.alt + (b.alt - a.alt) * f + s.altOffset : null;
-    return { t, lat: a.lat + (b.lat - a.lat) * f, lon: a.lon + (b.lon - a.lon) * f, alt, dist: d, speed: v, hr: null, cad: null };
+    const speed = segT > 0 ? (D[j + 1] - D[j]) / (segT * scale) : 0;
+    return { t, lat: a.lat + (b.lat - a.lat) * f, lon: a.lon + (b.lon - a.lon) * f, alt, dist: d, speed, hr: null, cad: null };
   };
   pts.push(at(t0));
   for (let t = Math.floor(t0) + 1; t < p2; t++) pts.push(at(t));
   pts.push(at(p2));
+  // Geschwindigkeit leicht glaetten (Routenpunkte liegen unregelmaessig)
+  const v = pts.map((p) => p.speed);
+  pts.forEach((p, i) => { let s2 = 0, n = 0; for (let k = Math.max(0, i - 5); k <= Math.min(v.length - 1, i + 5); k++) { s2 += v[k]; n++; } p.speed = s2 / n; });
   s.stand = stand; s.pts = pts; s.at = makeSampler(pts, 1e9);
 }
 
@@ -223,7 +284,10 @@ function analyzeRoute(mineFit, route) {
     const c = mine.filter((p) => p.lat != null && (dir < 0 ? p.t <= t : p.t >= t));
     return dir < 0 ? c.at(-1) : c[0];
   };
+  const vRun = mine.filter((p) => p.speed > 1.8).map((p) => p.speed);
+  const vMine = vRun.length ? median(vRun) : 3;
   const segments = [];
+  const ctx = { routePts: R, routeAltAt: altByDist(R), grade: { on: true, ...learnGradeAlpha(mine, pauses) } };
   for (const q of pauses) {
     const A = posAt(q.p1, -1), B = posAt(q.p2, 1);
     if (!A || !B) continue;
@@ -235,7 +299,9 @@ function analyzeRoute(mineFit, route) {
       let jump = false; // Route selbst hat dort eine GPS-Luecke (Luftlinie) -> nicht verwenden
       for (let i = a.i + 1; i <= b.i && !jump; i++) jump = R[i].dist - R[i - 1].dist > 200;
       if (jump) continue;
-      if (!best || dist < best.dist) best = { i1: a.i, i2: b.i, dist };
+      // Bei sich kreuzenden Routen: die Stelle, deren Tempo am besten zu meinem passt
+      const score = Math.abs(Math.log(v / vMine));
+      if (!best || score < best.score) best = { i1: a.i, i2: b.i, dist, score };
     }
     if (!best) continue;
     const alts = [A.alt != null && R[best.i1].alt != null ? A.alt - R[best.i1].alt : null, B.alt != null && R[best.i2].alt != null ? B.alt - R[best.i2].alt : null].filter((x) => x != null);
@@ -247,14 +313,14 @@ function analyzeRoute(mineFit, route) {
       altOffset: alts.length ? alts.reduce((x, y) => x + y) / alts.length : 0,
       selected: best.dist >= 100, strap: n ? k / n : 0,
     };
-    synthRoute(R, s);
+    synthRoute(ctx, s);
     segments.push(s);
   }
   if (!segments.length) throw new Error("route-no-match");
   segments.forEach((sg, i) => (sg.id = i));
   const cads = mine.filter((p) => p.speed > 2 && p.cad > 50).map((p) => p.cad);
   const an = {
-    mode: "route", mine, routePts: R, colDevice: route.device, colKind: "route",
+    mode: "route", mine, ...ctx, colDevice: route.device, colKind: "route",
     offset: 0, pauses, beats, factor: 1, hrModel: null, cadRatio: 1, altOffset: 0, segments,
     cadFallback: cads.length ? median(cads) : null, overlapSeconds: 0, hasColHr: false, hasColCad: false,
   };
@@ -270,7 +336,14 @@ function refreshRouteCol(an) {
 /** Stehzeit am Anfang eines Routen-Abschnitts aendern (Sekunden). */
 export function setStand(an, seg, stand) {
   seg.stand = stand;
-  synthRoute(an.routePts, seg);
+  synthRoute(an, seg);
+  refreshRouteCol(an);
+}
+
+/** Tempo nach Steigung ein-/ausschalten (Routen-Modus). */
+export function setGradeMode(an, on) {
+  an.grade.on = on;
+  an.segments.forEach((s) => synthRoute(an, s));
   refreshRouteCol(an);
 }
 
