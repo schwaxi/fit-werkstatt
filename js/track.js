@@ -72,10 +72,40 @@ export function trackFromGpx(text) {
   return { kind: "route", device: creator, pts };
 }
 
-/** Datei (Name + Bytes) automatisch als FIT oder GPX erkennen. */
+/**
+ * Spur aus den Aktivitaetsdetails von Garmin Connect (JSON, wie es die Webseite laedt:
+ * activity-service/activity/<id>/details). Felder werden ueber metricDescriptors zugeordnet.
+ */
+export function trackFromGarminDetails(json) {
+  const desc = json.metricDescriptors, rows = json.activityDetailMetrics;
+  if (!Array.isArray(desc) || !Array.isArray(rows)) throw new Error("json-unknown");
+  const ix = {}; for (const d of desc) ix[d.key] = d.metricsIndex;
+  const get = (m, k) => (ix[k] != null && m[ix[k]] != null ? m[ix[k]] : null);
+  if (ix.directTimestamp == null) throw new Error("gpx-no-time");
+  const pts = rows.map(({ metrics: m }) => {
+    const dbl = get(m, "directDoubleCadence"), run = get(m, "directRunCadence");
+    return {
+      t: get(m, "directTimestamp") / 1000,
+      lat: get(m, "directLatitude"), lon: get(m, "directLongitude"),
+      alt: get(m, "directElevation"), dist: get(m, "sumDistance"), speed: get(m, "directSpeed"),
+      hr: get(m, "directHeartRate"),
+      cad: dbl != null ? dbl / 2 : run != null ? run + (get(m, "directFractionalCadence") ?? 0) : null,
+    };
+  }).filter((p) => Number.isFinite(p.t)).sort((a, b) => a.t - b.t);
+  if (pts.length < 2) throw new Error("json-unknown");
+  fillDistanceAndSpeed(pts);
+  return { kind: "garmin-json", device: "Garmin Connect", pts };
+}
+
+/** Datei (Name + Bytes) automatisch als FIT, GPX oder Garmin-Connect-JSON erkennen. */
 export function trackFromFile(name, bytes) {
   const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
   const head = new TextDecoder().decode(u8.slice(0, 200));
+  if (/\.json$/i.test(name) || /^\s*[{[]/.test(head)) {
+    let json;
+    try { json = JSON.parse(new TextDecoder().decode(u8)); } catch { throw new Error("json-unknown"); }
+    return trackFromGarminDetails(json);
+  }
   if (/\.gpx$/i.test(name) || head.includes("<?xml") || head.includes("<gpx")) {
     return trackFromGpx(new TextDecoder().decode(u8));
   }

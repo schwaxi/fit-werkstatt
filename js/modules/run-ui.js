@@ -44,6 +44,7 @@ function errText(err) {
   if (m === "not-fit") return t("errNotFit");
   if (m === "gpx-no-time" || m === "gpx-empty") return t("errGpx");
   if (m === "route-no-match") return t("errRouteNoMatch");
+  if (m === "json-unknown") return t("errJson");
   return t("errGeneric", { m });
 }
 
@@ -164,6 +165,7 @@ function renderSegments() {
         <label><input type="checkbox" ${s.selected ? "checked" : ""}> ${esc(t("kind_" + s.kind))}</label>
         <span class="meta" data-meta></span>
         ${s.strap > 0.5 ? `<span class="badge">❤ ${esc(t("strap", { p: Math.round(s.strap * 100) }))}</span>` : ""}
+        ${s.edge > 50 ? `<span class="badge warn">${esc(t("edgeWarn", { m: s.edge }))}</span>` : ""}
       </div>
       ${s.mode === "route" ? `<div class="ranges">
         <span>${esc(t("stand"))}</span><input type="range" data-k="stand" min="0" max="${s.standMax}" step="5" value="${s.stand}"><output data-o="stand"></output>

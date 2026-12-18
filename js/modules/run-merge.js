@@ -110,23 +110,31 @@ export function analyze(mineFit, colTrack, opts = {}) {
   const pauses = timerPauses(mineFit, mine);
   const beats = heartbeatsFromFit(mineFit);
 
-  // Gemeinsame Abschnitte vergleichen
+  // Nur vergleichen, wo wir wirklich zusammen gelaufen sind (gleiche Uhrzeit, < 30 m Abstand)
+  const hasPos = col.some((p) => p.lat != null);
+  const sep = (t, p) => {
+    if (!p || p.lat == null || !hasPos) return null;
+    const la = colAt(t, "lat"), lo = colAt(t, "lon");
+    return la == null ? null : haversine(p.lat, p.lon, la, lo);
+  };
+  const together = mine.map((p) => { const d = sep(p.t, p); return d == null ? (!hasPos && colAt(p.t, "dist") != null) : d < 30; });
   const hrPairs = [], cadM = [], cadC = [], altDiff = [];
-  for (const p of mine) {
+  let togetherSec = 0;
+  mine.forEach((p, i) => {
+    if (!together[i]) return;
+    togetherSec++;
     const h = colAt(p.t, "hr"), c = colAt(p.t, "cad"), a = colAt(p.t, "alt");
     if (p.hr > 40 && h > 40) hrPairs.push([h, p.hr]);
     if (p.cad > 50 && c > 50) { cadM.push(p.cad); cadC.push(c); }
     if (p.alt != null && a != null) altDiff.push(p.alt - a);
-  }
-  // Distanzfaktor ueber durchgehende eigene Abschnitte
+  });
+  // Distanzfaktor: Sekunde fuer Sekunde, nur gemeinsam gelaufene Stuecke
   let sumM = 0, sumC = 0;
-  const blocks = []; let s = 0;
-  for (let i = 1; i <= mine.length; i++) {
-    if (i === mine.length || pauses.some((q) => q.p1 >= mine[i - 1].t && q.p2 <= mine[i].t)) { blocks.push([mine[s], mine[i - 1]]); s = i; }
-  }
-  for (const [a, b] of blocks) {
+  for (let i = 1; i < mine.length; i++) {
+    const a = mine[i - 1], b = mine[i];
+    if (!together[i] || !together[i - 1] || b.t - a.t > 3 || a.dist == null || b.dist == null) continue;
     const ca = colAt(a.t, "dist"), cb = colAt(b.t, "dist");
-    if (ca == null || cb == null || a.dist == null || b.dist == null) continue;
+    if (ca == null || cb == null) continue;
     sumM += b.dist - a.dist; sumC += cb - ca;
   }
   const factor = sumC > 500 ? clamp(sumM / sumC, 0.9, 1.1) : 1;
@@ -151,26 +159,31 @@ export function analyze(mineFit, colTrack, opts = {}) {
   };
   const segments = [];
   const t0 = mine[0].t, t1 = mine.at(-1).t;
+  const posNear = (t) => { let b = null; for (const p of mine) { if (p.lat == null) continue; if (!b || Math.abs(p.t - t) < Math.abs(b.t - t)) b = p; } return b; };
+  const edge = (t) => { const d = sep(t, posNear(t)); return d == null ? null : Math.round(d); };
   if (col[0].t < t0 - 10) {
     const a = col[0].t, b = t0;
-    segments.push({ kind: "before", min: a, max: b, a, b, dist: distBetween(a, b), selected: false, strap: strapCoverage(a, b) });
+    segments.push({ kind: "before", min: a, max: b, a, b, dist: distBetween(a, b), selected: false, strap: strapCoverage(a, b), edge: edge(b) });
   }
   for (const q of pauses) {
     const n = col.filter((p) => p.t > q.p1 && p.t < q.p2).length;
     if (!n) continue;
     const dist = distBetween(q.p1, q.p2);
-    segments.push({ kind: "gap", min: q.p1, max: q.p2, a: q.p1, b: q.p2, dist, selected: dist >= 100, strap: strapCoverage(q.p1, q.p2) });
+    const e1 = edge(q.p1), e2 = edge(q.p2);
+    const edgeMax = Math.max(e1 ?? 0, e2 ?? 0);
+    // vorauswaehlen nur, wenn wir an beiden Raendern beisammen waren
+    segments.push({ kind: "gap", min: q.p1, max: q.p2, a: q.p1, b: q.p2, dist, selected: dist >= 100 && edgeMax < 50, strap: strapCoverage(q.p1, q.p2), edge: edgeMax });
   }
   if (col.at(-1).t > t1 + 10) {
     const a = t1, b = col.at(-1).t;
-    segments.push({ kind: "after", min: a, max: b, a, b, dist: distBetween(a, b), selected: false, strap: strapCoverage(a, b) });
+    segments.push({ kind: "after", min: a, max: b, a, b, dist: distBetween(a, b), selected: false, strap: strapCoverage(a, b), edge: edge(a) });
   }
   segments.forEach((sg, i) => (sg.id = i));
 
   return {
     mine, col, colAt, colDevice: colTrack.device, colKind: colTrack.kind,
     offset, pauses, beats, factor, hrModel, cadRatio, altOffset, segments,
-    overlapSeconds: hrPairs.length || cadM.length || altDiff.length,
+    overlapSeconds: togetherSec,
     hasColHr: col.some((p) => p.hr > 0), hasColCad: col.some((p) => p.cad > 0),
   };
 }

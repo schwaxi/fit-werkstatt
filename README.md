@@ -12,7 +12,7 @@
 ### Lauf ergänzen
 Uhr nach einer Pause nicht wieder gestartet? Die FIT-Werkstatt füllt die fehlenden Teile mit der Aufzeichnung einer Begleitperson:
 
-- **Strecke, GPS, Höhe, Tempo** kommen von der Begleitung (FIT oder GPX mit Zeitstempeln, z. B. Strava „GPX exportieren“).
+- **Strecke, GPS, Höhe, Tempo** kommen von der Begleitung (FIT, GPX mit Zeitstempeln oder die Aktivitätsdetails aus Garmin Connect als JSON). Verglichen wird nur, wo ihr wirklich zusammen gelaufen seid (< 30 m Abstand).
 - **Puls**, in dieser Reihenfolge:
   1. echter Brustgurt-Puls, falls er in deiner FIT-Datei gespeichert ist,
   2. Alltagspuls der Uhr (Monitor-Dateien aus `GARMIN/Monitor`),
@@ -38,7 +38,7 @@ Alles läuft lokal im Browser. Es werden keine Dateien hochgeladen. Nur die Kart
 ### Complete a run
 Forgot to restart your watch after a break? FIT-Werkstatt fills the missing parts with a companion's recording:
 
-- **Route, GPS, altitude, pace** come from the companion (FIT, or GPX with timestamps such as Strava's "Export GPX").
+- **Route, GPS, altitude, pace** come from the companion (FIT, GPX with timestamps, or the Garmin Connect activity details as JSON). Only sections where you actually ran together (< 30 m apart) are compared.
 - **Heart rate**, in this order: real chest strap data stored in your FIT file → the watch's all-day heart rate (monitor files from `GARMIN/Monitor`) → estimated from the companion's heart rate using the sections you ran together.
 - **Cadence:** from the companion, scaled by your ratio from the shared sections.
 - You choose which sections to fill, e.g. leave out the extra kilometres your companion kept running.
