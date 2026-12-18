@@ -20,7 +20,7 @@ const fmtNum = (v, d = 0) => (v == null ? t("none") : v.toLocaleString(loc(), { 
 const strokeName = (s) => (s ? t("st_" + s) : t("none"));
 
 export function initSwim() {
-  mountLinkRow(document.querySelector("#drop-swim").closest(".drops"), "drop-swim", "fit", "glLabelMine");
+  mountLinkRow("drop-swim", "fit");
   const el = $("#drop-swim"), input = $("input", el);
   const take = (f) => f && load(f);
   input.addEventListener("change", () => take(input.files[0]));

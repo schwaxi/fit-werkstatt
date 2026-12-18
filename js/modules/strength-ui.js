@@ -29,7 +29,7 @@ const fmtClock = (s) => new Date(s * 1000).toLocaleTimeString(loc(), { hour: "2-
 const fmtKg = (v) => (v ? v.toLocaleString(loc(), { maximumFractionDigits: 1 }) + " kg" : "");
 
 export function initStrength() {
-  mountLinkRow(document.querySelector("#drop-kraft").closest(".drops"), "drop-kraft", "fit", "glLabelMine");
+  mountLinkRow("drop-kraft", "fit");
   const el = $("#drop-kraft"), input = $("input", el);
   const take = (f) => f && load(f);
   input.addEventListener("change", () => take(input.files[0]));

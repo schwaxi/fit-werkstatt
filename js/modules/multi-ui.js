@@ -23,7 +23,7 @@ const sportName = (s, i, m) => {
 const signed = (s) => (s > 0 ? "+" : s < 0 ? "−" : "±") + dur(Math.abs(s));
 
 export function initMulti() {
-  mountLinkRow(document.querySelector("#drop-multi").closest(".drops"), "drop-multi", "fit", "glLabelMine");
+  mountLinkRow("drop-multi", "fit");
   const el = $("#drop-multi"), input = $("input", el);
   const take = (f) => f && load(f);
   input.addEventListener("change", () => take(input.files[0]));

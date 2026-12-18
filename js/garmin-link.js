@@ -43,27 +43,34 @@ function give(dropId, file) {
 }
 
 /**
- * Link-Zeile einbauen: Link einfuegen -> ueber die Erweiterung holen -> wie eine gewaehlte Datei
- * in das Feld `dropId` geben. kind "fit" = eigenes Original, "details" = Aktivitaetsdetails (JSON).
+ * Link-Feld in die Karte `dropId` einbauen: Link einfuegen -> ueber die Erweiterung holen -> wie eine
+ * gewaehlte Datei in dieses Feld geben. kind "fit" = eigenes Original, "details" = Aktivitaetsdetails (JSON).
+ * Ohne Erweiterung bleibt das Feld versteckt; unter den Karten steht dann ein einziger Hinweis.
  */
-export function mountLinkRow(after, dropId, kind, labelKey) {
+export function mountLinkRow(dropId, kind) {
+  const drop = document.getElementById(dropId);
   const row = document.createElement("div");
-  row.className = "gl";
-  row.innerHTML = `<span class="gl-lab">🔗 <span data-i18n="${labelKey}"></span></span>
-    <input type="text" placeholder="https://connect.garmin.com/app/activity/…" autocomplete="off" spellcheck="false">
-    <button class="btn2" data-i18n="glGo"></button><small class="gl-msg"></small>`;
-  after.after(row);
-  const inp = row.querySelector("input"), btn = row.querySelector("button"), msg = row.querySelector(".gl-msg"), lab = row.querySelector(".gl-lab span");
-  const paint = () => { lab.textContent = t(labelKey); btn.textContent = t("glGo"); if (msg.dataset.k) msg.innerHTML = t(msg.dataset.k, { id: esc(msg.dataset.v ?? "") }); };
+  row.className = "gl"; row.hidden = true;
+  row.innerHTML = `<div class="gl-line"><input type="text" autocomplete="off" spellcheck="false"><button type="button" class="btn2"></button></div><small class="gl-msg"></small>`;
+  drop.appendChild(row);
+  // Klicks im Link-Feld sollen nicht die Dateiauswahl der Karte oeffnen
+  row.addEventListener("click", (e) => { if (!e.target.closest("input,button,a")) e.preventDefault(); });
+  const inp = row.querySelector("input"), btn = row.querySelector("button"), msg = row.querySelector(".gl-msg");
+  const paint = () => {
+    inp.placeholder = t("glPlaceholder"); btn.textContent = t("glGo");
+    msg.innerHTML = msg.dataset.k ? t(msg.dataset.k, { id: esc(msg.dataset.v ?? "") }) : "";
+  };
   const say = (k, v = "", cls = "") => { msg.dataset.k = k; msg.dataset.v = v; msg.className = "gl-msg " + cls; paint(); };
   onLang(paint); paint();
-  extVersion().then((v) => say(!v ? "glNoExt" : kind === "fit" && !atLeast(v, "1.2.0") ? "glOldExt" : "glReady", "", v ? "" : "hint"));
+  extVersion().then((v) => {
+    if (!v) return hint(drop.closest(".drops"));
+    row.hidden = false;
+    if (kind === "fit" && !atLeast(v, "1.2.0")) say("glOldExt", "", "err");
+  });
   const go = async () => {
     const id = activityId(inp.value);
     if (!id) return say("glBadLink", "", "err");
-    const v = await extVersion();
-    if (!v) return say("glNoExt", "", "hint");
-    if (kind === "fit" && !atLeast(v, "1.2.0")) return say("glOldExt", "", "err");
+    if (kind === "fit" && !atLeast((await extVersion()) ?? "0", "1.2.0")) return say("glOldExt", "", "err");
     btn.disabled = true; say("glLoading", id);
     const r = kind === "fit" ? await fetchOriginal(id) : await fetchDetails(id);
     btn.disabled = false;
@@ -77,10 +84,20 @@ export function mountLinkRow(after, dropId, kind, labelKey) {
         const raw = Uint8Array.from(atob(r.b64), (c) => c.charCodeAt(0));
         file = new File([await unzipFit(raw)], `${id}.fit`);
       } else file = new File([JSON.stringify(r.json)], `garmin_${id}.json`, { type: "application/json" });
-      say("glDone", id, "ok");
+      say("", ""); inp.value = "";
       give(dropId, file);
     } catch (e) { say("glFail", String(e?.message ?? e), "err"); }
   };
   btn.addEventListener("click", go);
-  inp.addEventListener("keydown", (e) => e.key === "Enter" && go());
+  inp.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); go(); } });
+}
+
+/** Ein Hinweis pro Bereich, wenn die Erweiterung fehlt. */
+function hint(drops) {
+  if (!drops || drops.nextElementSibling?.classList.contains("gl-hint")) return;
+  const p = document.createElement("p");
+  p.className = "gl-hint";
+  const paint = () => (p.innerHTML = "🔗 " + t("glNoExt"));
+  onLang(paint); paint();
+  drops.after(p);
 }

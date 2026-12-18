@@ -64,9 +64,8 @@ export function initRun() {
       showError(""); run();
     } catch (e) { showError(errText(e)); }
   });
-  const drops = $("#tab-run .drops");
-  mountLinkRow(drops, "drop-col", "details", "glLabel");
-  mountLinkRow(drops, "drop-mine", "fit", "glLabelMine");
+  mountLinkRow("drop-mine", "fit");
+  mountLinkRow("drop-col", "details");
   setupDrop("drop-col", false, async ([f]) => {
     try {
       S.colTrack = trackFromFile(f.name, new Uint8Array(await f.arrayBuffer()));
