@@ -7,7 +7,7 @@ import { lineChart, smooth, timeAxis } from "../charts.js";
 
 const S = { mineFit: null, mineName: "", colTrack: null, monitor: [], monFiles: 0, an: null, res: null,
   opts: { distFactor: true, useStrap: true, lapMode: null, markNew: true } };
-let map = null, fillLayer = null, timer = null;
+let map = null, fillLayer = null, posMarker = null, timer = null;
 const $ = (sel, root = document) => root.querySelector(sel);
 
 // ---------------------------------------------------------------- Formatierung
@@ -136,7 +136,8 @@ function renderWork() {
     <div class="seglist" id="seglist"></div>
   </div>
   <div class="card"><h2 data-i18n="map"></h2><div id="map"></div></div>
-  <div class="card"><h2 data-i18n="charts"></h2>
+  <div class="card charts-card" id="charts"><h2 data-i18n="charts"></h2>
+    <div class="xh-tip" id="xh-tip" hidden></div>
     <div class="chart"><h3 data-i18n="hr"></h3><div id="c-hr"></div></div>
     <div class="chart"><h3 data-i18n="pace"></h3><div id="c-pace"></div></div>
     <div class="chart"><h3 data-i18n="elev"></h3><div id="c-elev"></div></div>
@@ -266,6 +267,7 @@ function renderMap() {
   const col = L.polyline(lines(S.an.routePts ?? S.an.col, 30), { color: "#8a929b", weight: 3, dashArray: "6 6" }).addTo(map);
   L.polyline(lines(S.an.mine, 10), { color: "#1f6fd1", weight: 4 }).addTo(map);
   fillLayer = L.layerGroup().addTo(map);
+  posMarker = L.circleMarker([0, 0], { radius: 7, color: "#fff", weight: 2, fillColor: "#23292f", fillOpacity: 1 });
   const b = col.getBounds();
   if (b.isValid()) map.fitBounds(b, { padding: [20, 20] });
 }
@@ -280,6 +282,8 @@ function updateMap() {
 // ---------------------------------------------------------------- Diagramme
 function renderCharts() {
   const [t0, t1] = range();
+  S.chartRange = [t0, t1];
+  setupCrosshair();
   const bands = S.an.segments.filter((s) => s.selected).map((s) => [s.a, s.b]);
   const fillPts = S.res.meta.map((m, i) => [m, S.res.recs[i]]).filter(([m]) => m.src === "fill");
   $("#c-hr").innerHTML = lineChart({
@@ -334,5 +338,80 @@ function renderResult() {
     const a = Object.assign(document.createElement("a"), { href: url, download: `${S.mineName || "aktivitaet"}_werkstatt.fit` });
     document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 2000);
+  };
+}
+
+// ---------------------------------------------------------------- Fadenkreuz
+// Senkrechte Linie ueber alle Diagramme, Werte-Fenster und Position auf der Karte.
+const X0 = 60, X1 = 990; // wie in charts.js (viewBox-Breite 1000)
+let xhReady = false;
+function setupCrosshair() {
+  if (xhReady && document.getElementById("charts")?.dataset.xh) return;
+  const card = document.getElementById("charts");
+  if (!card) return;
+  card.dataset.xh = "1"; xhReady = true;
+  const tip = document.getElementById("xh-tip");
+  const hide = () => {
+    tip.hidden = true;
+    card.querySelectorAll(".xh-line").forEach((l) => l.remove());
+    if (posMarker && map?.hasLayer(posMarker)) posMarker.remove();
+  };
+  const move = (e) => {
+    const svg = e.target.closest?.(".chart svg");
+    if (!svg || !S.res || !S.chartRange) return hide();
+    const r = svg.getBoundingClientRect();
+    const xv = (e.clientX - r.left) / r.width * 1000;
+    if (xv < X0 || xv > X1) return hide();
+    const [t0, t1] = S.chartRange;
+    const t = t0 + (xv - X0) / (X1 - X0) * (t1 - t0);
+    card.querySelectorAll(".chart svg").forEach((sv) => {
+      let l = sv.querySelector(".xh-line");
+      const h = sv.viewBox.baseVal.height;
+      if (!l) { l = document.createElementNS("http://www.w3.org/2000/svg", "line"); l.setAttribute("class", "xh-line"); sv.appendChild(l); }
+      l.setAttribute("x1", xv); l.setAttribute("x2", xv); l.setAttribute("y1", 4); l.setAttribute("y2", h - 22);
+    });
+    const v = valuesAt(t);
+    tip.innerHTML = `<strong>${fmtClock(t)}</strong>` + (v ? `
+      ${v.fill ? `<span class="xh-fill">${esc(t_("filled"))}</span>` : ""}
+      <div><span>${esc(t_("hr"))}</span><b>${v.hr != null ? v.hr + " bpm" : t_("none")}</b></div>
+      <div><span>${esc(t_("pace"))}</span><b>${v.pace ? fmtPace(v.pace) : t_("none")}</b></div>
+      <div><span>${esc(t_("elev"))}</span><b>${v.alt != null ? Math.round(v.alt) + " m" : t_("none")}</b></div>
+      <div><span>${esc(t_("distance"))}</span><b>${v.dist != null ? fmtKm(v.dist) : t_("none")}</b></div>` : `<div class="note">${esc(t_("pauseHere"))}</div>`);
+    tip.hidden = false;
+    const cr = card.getBoundingClientRect();
+    const x = e.clientX - cr.left, y = e.clientY - cr.top;
+    const w = tip.offsetWidth;
+    tip.style.left = (x + 16 + w > cr.width ? x - 16 - w : x + 16) + "px";
+    tip.style.top = Math.max(8, y - 40) + "px";
+    if (posMarker && map && v?.lat != null) { posMarker.setLatLng([v.lat, v.lon]); if (!map.hasLayer(posMarker)) posMarker.addTo(map); }
+    else if (posMarker && map?.hasLayer(posMarker)) posMarker.remove();
+  };
+  card.addEventListener("pointermove", move);
+  card.addEventListener("pointerleave", hide);
+}
+const t_ = (k) => t(k);
+
+/** Werte der neuen Aktivitaet zur Zeit t (null in Pausen). */
+function valuesAt(t) {
+  const M = S.res.meta, R = S.res.recs;
+  let lo = 0, hi = M.length - 1;
+  if (t < M[0].t - 3 || t > M[hi].t + 3) return null;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (M[m].t <= t) lo = m; else hi = m; }
+  const i = Math.abs(M[lo].t - t) <= Math.abs(M[hi].t - t) ? lo : hi;
+  if (Math.abs(M[i].t - t) > 5) return null;
+  const r = R[i];
+  // Pace ueber +-5 s mitteln
+  let sp = 0, n = 0;
+  for (let k = Math.max(0, i - 5); k <= Math.min(R.length - 1, i + 5); k++) {
+    if (Math.abs(M[k].t - M[i].t) > 5) continue;
+    const v = R[k].enhancedSpeed ?? R[k].speed; if (v != null) { sp += v; n++; }
+  }
+  const speed = n ? sp / n : null;
+  return {
+    fill: M[i].src === "fill", hr: r.heartRate ?? null,
+    pace: speed > 0.8 ? 1000 / speed : null,
+    alt: r.enhancedAltitude ?? r.altitude ?? null, dist: r.distance ?? null,
+    lat: r.positionLat != null ? r.positionLat * 180 / 2 ** 31 : null,
+    lon: r.positionLong != null ? r.positionLong * 180 / 2 ** 31 : null,
   };
 }
