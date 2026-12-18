@@ -28,6 +28,7 @@
       <button class="tab active" data-tab="run" role="tab"><span data-i18n="tabRun"></span></button>
       <button class="tab" data-tab="swim" role="tab"><span data-i18n="tabSwim"></span></button>
       <button class="tab" data-tab="strength" role="tab"><span data-i18n="tabStrength"></span></button>
+      <button class="tab" data-tab="multi" role="tab"><span data-i18n="tabMulti"></span></button>
     </nav>
   </header>
 
@@ -76,6 +77,20 @@
       </div>
       <p id="swim-error" class="error" hidden></p>
       <div id="swim-work" hidden></div>
+    </section>
+    <section id="tab-multi" class="panel" hidden>
+      <p class="intro" data-i18n="muIntro"></p>
+      <div class="drops one">
+        <label class="drop" id="drop-multi">
+          <input type="file" accept=".fit" hidden>
+          <span class="drop-dot mine"></span>
+          <strong data-i18n="dropMulti"></strong>
+          <small data-i18n="dropSwimHint"></small>
+          <span class="drop-state" data-i18n="choose"></span>
+        </label>
+      </div>
+      <p id="multi-error" class="error" hidden></p>
+      <div id="multi-work" hidden></div>
     </section>
     <section id="tab-strength" class="panel" hidden>
       <p class="intro" data-i18n="krIntro"></p>

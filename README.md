@@ -38,6 +38,9 @@ Jede Bahn als waagrechter Balken (eine Zeile pro Bahn, auch bei langen Einheiten
 ### Krafttraining
 Eine Zeile pro Satz bzw. Pause. Übung ändern (Suche über alle Garmin-Übungen, dazu die weiteren Vorschläge der Uhr), Wiederholungen und Gewicht setzen, alle Sätze mit gleicher Übung auf einmal ändern, Sätze teilen, zusammenführen, als Pause oder Satz markieren. Puls-Zonen je Satz und Sitzungswerte werden neu berechnet.
 
+### Multisport
+Wechselpunkte verschieben, wenn du bei Triathlon & Co. zu früh oder zu spät auf die nächste Sportart gedrückt hast. Für jeden Wechsel gibt es eine Zoom-Grafik der Geschwindigkeit (farbig nach Teil), Klick setzt den Wechsel, dazu ±1/±10 s, ein Vorschlag nach der stärksten Tempoänderung und die Karte. Unveränderte Teile bleiben wie von der Uhr; verschobene Teile und ihre Runden werden aus den Messpunkten neu berechnet.
+
 ### Datenschutz
 Alles läuft lokal im Browser. Es werden keine Dateien hochgeladen. Nur die Kartenkacheln kommen von OpenStreetMap.
 
@@ -64,6 +67,9 @@ Every length as a horizontal bar (one row per length, easy to use even for long 
 ### Strength
 One row per set or rest. Change the exercise (search all Garmin exercises, plus the watch's other suggestions), set reps and weight, change all sets with the same exercise at once, split, merge, mark as rest or set. Heart rate zones per set and session values are recalculated.
 
+### Multisport
+Move transitions when you pressed for the next sport too early or too late. Each transition has a zoomed speed chart (coloured by part); click to set it, plus ±1/±10 s, a suggestion based on the largest change of speed, and the map. Unchanged parts stay as recorded; moved parts and their laps are recalculated from the data points.
+
 ### Privacy
 Everything runs locally in your browser. No files are uploaded. Only the map tiles are loaded from OpenStreetMap.
 
@@ -79,6 +85,7 @@ npm install                       # FIT SDK fuer die Tests / FIT SDK for tests
 node test/run-merge.test.mjs <aktivitaet.fit>
 node test/swim-edit.test.mjs <schwimmen.fit>
 node test/strength-edit.test.mjs <krafttraining.fit>
+node test/multi-edit.test.mjs <multisport.fit>
 node test/make-demo.mjs <aktivitaet.fit> <ordner>   # Demo-Dateien mit kuenstlicher Luecke
 ```
 
@@ -87,6 +94,7 @@ node test/make-demo.mjs <aktivitaet.fit> <ordner>   # Demo-Dateien mit kuenstlic
 - `js/modules/run-merge.js`: Logik „Lücken füllen“ (ohne DOM, in Node testbar)
 - `js/modules/swim-edit.js`: Logik „Schwimmen“ (ohne DOM, in Node testbar)
 - `js/modules/strength-edit.js`: Logik „Krafttraining“ (ohne DOM, in Node testbar)
+- `js/modules/multi-edit.js`: Logik „Multisport“ (ohne DOM, in Node testbar)
 - `js/modules/run-ui.js`: Oberfläche
 
 Garmin, Garmin Connect und FIT sind Marken von Garmin Ltd. Dieses Projekt steht in keiner Verbindung zu Garmin.

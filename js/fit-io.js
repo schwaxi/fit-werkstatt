@@ -32,14 +32,24 @@ export function readFit(bytes) {
 
 /** Schreibt eine Liste [{num, m}] als FIT-Datei (Uint8Array). */
 export function writeFit(list) {
-  const enc = new Encoder();
+  // Entwicklerfelder (z. B. Radar, Stryd, Connect-IQ-Apps) brauchen ihre Beschreibungen
+  const ids = list.filter((x) => x.name === "developerDataId").map((x) => x.m);
+  const fieldDescriptions = {};
+  for (const x of list) {
+    if (x.name !== "fieldDescription" || x.m.key == null) continue;
+    const id = ids.find((d) => d.developerDataIndex === x.m.developerDataIndex);
+    if (id) fieldDescriptions[x.m.key] = { developerDataIdMesg: id, fieldDescriptionMesg: x.m };
+  }
+  const enc = new Encoder({ fieldDescriptions });
   for (const { num, m } of list) {
     const clean = {};
     for (const [k, v] of Object.entries(m)) {
+      if (k === "developerFields") { const d = Object.fromEntries(Object.entries(v ?? {}).filter(([dk, dv]) => dk in fieldDescriptions && dv != null)); if (Object.keys(d).length) clean.developerFields = d; continue; }
       if (v === undefined || v === null) continue;
       if (typeof v === "number" && !Number.isFinite(v)) continue;
       clean[k] = v;
     }
+    if (!Object.keys(clean).length) continue; // nichts Bekanntes drin (z. B. nur unbekannte Felder)
     enc.onMesg(num, clean);
   }
   return enc.close();

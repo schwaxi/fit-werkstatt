@@ -185,3 +185,24 @@ ol.howto { padding-left: 20px; line-height: 1.6; font-size: .92rem; }
 #kr-reps, #kr-weight { width: 5.5em; }
 .kr-ex { margin-top: 10px; font-size: .84rem; }
 @media (max-width: 900px) { .kr-list { max-height: none; } .kr-row { grid-template-columns: 1.6em minmax(0, 1fr) 3em 4em 3em; } .kr-row .tm, .kr-row .track, .kr-row .hr { display: none; } }
+
+/* Multisport */
+.mu-strip { display: flex; height: 26px; border-radius: 6px; overflow: hidden; margin-bottom: 8px; }
+.mu-strip > div { display: flex; align-items: center; justify-content: center; color: #fff; font-size: .78rem; font-weight: 600; min-width: 2px; border-right: 1px solid #fff; overflow: hidden; white-space: nowrap; }
+.mu-svg { width: 100%; height: auto; display: block; }
+.mu-hit { cursor: crosshair; }
+.mu-zoom { font-size: .84rem; display: flex; gap: 6px; align-items: center; margin-top: 8px; }
+.mini.on { border-color: var(--fill); color: var(--fill); font-weight: 600; }
+.mu-grid > * { min-width: 0; }
+.mu-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 0.8fr); gap: 16px; margin-top: 16px; align-items: start; }
+#mu-cards { display: grid; gap: 16px; }
+.mu-head { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin-bottom: 6px; }
+.mu-time { font-variant-numeric: tabular-nums; font-weight: 700; font-size: 1.05rem; }
+.mu-ctl { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.mu-map { height: 420px; border-radius: 8px; }
+.mu-res { font-size: .88rem; }
+.mu-rescard { margin-top: 16px; }
+.mu-rescard .howto, .mu-rescard .note { max-width: 760px; }
+.mu-res tr.sub th { font-weight: 400; color: var(--muted); font-size: .78rem; }
+.mu-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; }
+@media (max-width: 900px) { .mu-grid { grid-template-columns: 1fr; } }
