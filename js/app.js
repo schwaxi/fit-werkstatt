@@ -13,6 +13,8 @@ onLang(markLang);
 document.querySelectorAll(".tab").forEach((tab) => tab.addEventListener("click", () => {
   document.querySelectorAll(".tab").forEach((x) => x.classList.toggle("active", x === tab));
   document.querySelectorAll(".panel").forEach((p) => (p.hidden = p.id !== "tab-" + tab.dataset.tab));
+  const bar = tab.parentElement; // auf dem Handy den Reiter ganz ins Bild schieben
+  if (bar.scrollWidth > bar.clientWidth) bar.scrollTo({ left: bar.scrollLeft + tab.getBoundingClientRect().left - bar.getBoundingClientRect().left - (bar.clientWidth - tab.offsetWidth) / 2, behavior: "smooth" });
 }));
 
 document.documentElement.lang = getLang();

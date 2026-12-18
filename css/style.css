@@ -213,3 +213,21 @@ ol.howto { padding-left: 20px; line-height: 1.6; font-size: .92rem; }
 .gl input { flex: 1 1 320px; min-width: 0; padding: 7px 10px; border: 1px solid #d6d1c8; border-radius: 8px; font: inherit; font-size: .9rem; }
 .gl-msg { flex-basis: 100%; color: var(--muted); }
 .gl-msg.err { color: #b3261e; } .gl-msg.ok { color: var(--ok); }
+
+/* Handy: Reiter seitlich wischbar statt Seite zu verbreitern */
+.tabs { overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.tabs::-webkit-scrollbar { display: none; }
+.tab { white-space: nowrap; flex: 0 0 auto; }
+html, body { overflow-x: hidden; }
+@media (max-width: 600px) {
+  .wrap { padding: 0 12px; }
+  .tab { padding: 9px 11px; font-size: .9rem; }
+  .top h1 { font-size: 1.25rem; }
+  .gl input { flex-basis: 100%; }
+  .seg-row, .seg-row > *, .ranges > * { min-width: 0; }
+  .ranges { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .ranges select { width: 100%; min-width: 0; }
+  .badge { white-space: normal; }
+  table.res { display: block; max-width: 100%; overflow-x: auto; white-space: nowrap; }
+  .card { min-width: 0; }
+}
