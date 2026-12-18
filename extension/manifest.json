@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "FIT-Werkstatt Garmin-Link",
+  "version": "1.0.0",
+  "description": "Holt die Aktivitätsdetails einer Garmin-Connect-Aktivität per Link direkt in die FIT-Werkstatt. Nutzt deine bestehende Anmeldung, speichert und sendet nichts woanders hin.",
+  "permissions": ["scripting"],
+  "host_permissions": ["https://connect.garmin.com/*"],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [{
+    "matches": ["https://schwaxi.github.io/fit-werkstatt/*", "http://127.0.0.1/*", "http://localhost/*"],
+    "js": ["bridge.js"],
+    "run_at": "document_start"
+  }]
+}

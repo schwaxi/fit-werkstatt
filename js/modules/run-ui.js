@@ -4,6 +4,7 @@ import { readFit, writeFit } from "../fit-io.js";
 import { trackFromFile } from "../track.js";
 import { analyze, buildMerge, monitorHrFromFit, setStand, setGradeMode, setRouteCandidate, setSegMode } from "./run-merge.js";
 import { lineChart, smooth, timeAxis } from "../charts.js";
+import { hasExtension, activityId, fetchDetails } from "../garmin-link.js";
 
 const S = { mineFit: null, mineName: "", colTrack: null, monitor: [], monFiles: 0, an: null, res: null,
   opts: { distFactor: true, useStrap: true, lapMode: null, markNew: true } };
@@ -48,6 +49,31 @@ function errText(err) {
   return t("errGeneric", { m });
 }
 
+// Link aus Garmin Connect -> Aktivitaetsdetails ueber die Browser-Erweiterung holen
+function setupGarminLink() {
+  const inp = $("#gl-url"), btn = $("#gl-go"), msg = $("#gl-msg");
+  const say = (k, v, cls = "") => { msg.dataset.k = k; msg.dataset.v = v ?? ""; msg.className = "gl-msg " + cls; msg.innerHTML = t(k, { id: esc(v ?? "") }); };
+  hasExtension().then((ok) => { if (!ok) say("glNoExt", "", "hint"); else say("glReady", ""); });
+  onLang(() => msg.dataset.k && (msg.innerHTML = t(msg.dataset.k, { id: esc(msg.dataset.v) })));
+  const go = async () => {
+    const id = activityId(inp.value);
+    if (!id) return say("glBadLink", "", "err");
+    if (!(await hasExtension())) return say("glNoExt", "", "hint");
+    btn.disabled = true; say("glLoading", id);
+    const r = await fetchDetails(id);
+    btn.disabled = false;
+    if (!r.ok) return say(r.error === "login" ? "glLogin" : r.error === "not-found" ? "glNotFound" : "glFail", r.error === "login" || r.error === "not-found" ? id : r.error, "err");
+    try {
+      const name = `garmin_${id}.json`;
+      S.colTrack = trackFromFile(name, new TextEncoder().encode(JSON.stringify(r.json)));
+      markDrop("drop-col", `${name} · ${t("points", { n: S.colTrack.pts.length })}`);
+      say("glDone", id, "ok"); showError(""); run();
+    } catch (e) { showError(errText(e)); say("", ""); }
+  };
+  btn.addEventListener("click", go);
+  inp.addEventListener("keydown", (e) => e.key === "Enter" && go());
+}
+
 export function initRun() {
   setupDrop("drop-mine", false, async ([f]) => {
     try {
@@ -57,6 +83,7 @@ export function initRun() {
       showError(""); run();
     } catch (e) { showError(errText(e)); }
   });
+  setupGarminLink();
   setupDrop("drop-col", false, async ([f]) => {
     try {
       S.colTrack = trackFromFile(f.name, new Uint8Array(await f.arrayBuffer()));
