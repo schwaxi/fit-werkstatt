@@ -2,7 +2,7 @@
 
 **Deutsch** · [English](#english)
 
-Mit dieser kleinen Erweiterung kannst du in der FIT-Werkstatt (Bereich „Lücken füllen“) einfach den Link einer Garmin-Connect-Aktivität einfügen, z. B. `https://connect.garmin.com/app/activity/12345678`. Die Aktivitätsdetails werden dann direkt geholt, ohne Entwicklertools und ohne Datei-Speichern.
+Mit dieser kleinen Erweiterung kannst du in der FIT-Werkstatt (Bereich „Lücken füllen“) einfach den Link einer Garmin-Connect-Aktivität einfügen, z. B. `https://connect.garmin.com/app/activity/12345678`. Bei deinen eigenen Aktivitäten holt sie die Original-FIT-Datei (wie „Original exportieren“, alle Bereiche), bei der Begleitung die Aktivitätsdetails. Ohne Entwicklertools und ohne Datei-Speichern.
 
 **Warum eine Erweiterung?** Browser verbieten einer Webseite, Daten von einer anderen Seite abzurufen, bei der du angemeldet bist. Eine Erweiterung darf das mit deiner Erlaubnis.
 

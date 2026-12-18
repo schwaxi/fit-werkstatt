@@ -1,4 +1,6 @@
 // Oberflaeche fuer den Baustein "Multisport": Wechselpunkte verschieben.
+import { mountLinkRow } from "../garmin-link.js";
+import { expandZips } from "../zip.js";
 import { t, getLang, onLang } from "../i18n.js";
 import { readFit, writeFit } from "../fit-io.js";
 import { smooth } from "../charts.js";
@@ -21,6 +23,7 @@ const sportName = (s, i, m) => {
 const signed = (s) => (s > 0 ? "+" : s < 0 ? "−" : "±") + dur(Math.abs(s));
 
 export function initMulti() {
+  mountLinkRow(document.querySelector("#drop-multi").closest(".drops"), "drop-multi", "fit", "glLabelMine");
   const el = $("#drop-multi"), input = $("input", el);
   const take = (f) => f && load(f);
   input.addEventListener("change", () => take(input.files[0]));
@@ -38,6 +41,7 @@ async function load(file) {
   const err = $("#multi-error");
   err.hidden = true;
   try {
+    file = (await expandZips([file]))[0];
     const fit = readFit(new Uint8Array(await file.arrayBuffer()));
     M.fit = fit; M.name = file.name.replace(/\.fit$/i, "");
     M.orig = multiFromFit(fit); M.m = M.orig; M.undo = []; M.origRes = null;
@@ -48,7 +52,7 @@ async function load(file) {
     render(true);
   } catch (e) {
     const m = String(e?.message ?? e);
-    err.textContent = m === "not-fit" ? t("errNotFit") : m === "not-multi" ? t("errNotMulti") : t("errGeneric", { m });
+    err.textContent = m === "not-fit" ? t("errNotFit") : m === "zip" || m === "zip-no-fit" ? t("errZip") : m === "not-multi" ? t("errNotMulti") : t("errGeneric", { m });
     err.hidden = false;
     $("#multi-work").hidden = true;
   }

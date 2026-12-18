@@ -1,4 +1,6 @@
 // Oberflaeche fuer den Baustein "Krafttraining": eine Zeile pro Satz bzw. Pause.
+import { mountLinkRow } from "../garmin-link.js";
+import { expandZips } from "../zip.js";
 import { t, getLang, onLang } from "../i18n.js";
 import { readFit, writeFit } from "../fit-io.js";
 import { strengthFromFit, setExercise, setValue, setType, splitSet, mergeSets, stats, hrOf, buildStrength, CATEGORIES, exName } from "./strength-edit.js";
@@ -27,6 +29,7 @@ const fmtClock = (s) => new Date(s * 1000).toLocaleTimeString(loc(), { hour: "2-
 const fmtKg = (v) => (v ? v.toLocaleString(loc(), { maximumFractionDigits: 1 }) + " kg" : "");
 
 export function initStrength() {
+  mountLinkRow(document.querySelector("#drop-kraft").closest(".drops"), "drop-kraft", "fit", "glLabelMine");
   const el = $("#drop-kraft"), input = $("input", el);
   const take = (f) => f && load(f);
   input.addEventListener("change", () => take(input.files[0]));
@@ -45,6 +48,7 @@ async function load(file) {
   const err = $("#kraft-error");
   err.hidden = true;
   try {
+    file = (await expandZips([file]))[0];
     const fit = readFit(new Uint8Array(await file.arrayBuffer()));
     K.fit = fit; K.name = file.name.replace(/\.fit$/i, "");
     K.orig = strengthFromFit(fit); K.st = K.orig; K.undo = []; K.sel.clear(); K.anchor = null;
@@ -54,7 +58,7 @@ async function load(file) {
     render();
   } catch (e) {
     const m = String(e?.message ?? e);
-    err.textContent = m === "not-fit" ? t("errNotFit") : m === "not-strength" ? t("errNotStrength") : t("errGeneric", { m });
+    err.textContent = m === "not-fit" ? t("errNotFit") : m === "zip" || m === "zip-no-fit" ? t("errZip") : m === "not-strength" ? t("errNotStrength") : t("errGeneric", { m });
     err.hidden = false;
     $("#kraft-work").hidden = true;
   }

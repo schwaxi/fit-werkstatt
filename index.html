@@ -39,32 +39,26 @@
       <p class="intro" data-i18n="runIntro"></p>
       <div class="drops">
         <label class="drop" id="drop-mine">
-          <input type="file" accept=".fit" hidden>
+          <input type="file" accept=".fit,.zip" hidden>
           <span class="drop-dot mine"></span>
           <strong data-i18n="dropMine"></strong>
           <small data-i18n="dropMineHint"></small>
           <span class="drop-state" data-i18n="choose"></span>
         </label>
         <label class="drop" id="drop-col">
-          <input type="file" accept=".fit,.gpx,.json" hidden>
+          <input type="file" accept=".fit,.gpx,.json,.zip" hidden>
           <span class="drop-dot col"></span>
           <strong data-i18n="dropCol"></strong>
           <small data-i18n="dropColHint"></small>
           <span class="drop-state" data-i18n="choose"></span>
         </label>
         <label class="drop optional" id="drop-mon">
-          <input type="file" accept=".fit" multiple hidden>
+          <input type="file" accept=".fit,.zip" multiple hidden>
           <span class="drop-dot mon"></span>
           <strong data-i18n="dropMon"></strong>
           <small data-i18n="dropMonHint"></small>
           <span class="drop-state" data-i18n="choose"></span>
         </label>
-      </div>
-      <div class="gl" id="gl">
-        <span class="gl-lab">🔗 <span data-i18n="glLabel"></span></span>
-        <input type="text" id="gl-url" placeholder="https://connect.garmin.com/app/activity/…" autocomplete="off" spellcheck="false">
-        <button class="btn2" id="gl-go" data-i18n="glGo"></button>
-        <small id="gl-msg" class="gl-msg"></small>
       </div>
       <p id="run-error" class="error" hidden></p>
       <div id="run-work" hidden></div>
@@ -74,7 +68,7 @@
       <p class="intro" data-i18n="swimIntro"></p>
       <div class="drops one">
         <label class="drop" id="drop-swim">
-          <input type="file" accept=".fit" hidden>
+          <input type="file" accept=".fit,.zip" hidden>
           <span class="drop-dot mine"></span>
           <strong data-i18n="dropSwim"></strong>
           <small data-i18n="dropSwimHint"></small>
@@ -88,7 +82,7 @@
       <p class="intro" data-i18n="muIntro"></p>
       <div class="drops one">
         <label class="drop" id="drop-multi">
-          <input type="file" accept=".fit" hidden>
+          <input type="file" accept=".fit,.zip" hidden>
           <span class="drop-dot mine"></span>
           <strong data-i18n="dropMulti"></strong>
           <small data-i18n="dropSwimHint"></small>
@@ -102,7 +96,7 @@
       <p class="intro" data-i18n="krIntro"></p>
       <div class="drops one">
         <label class="drop" id="drop-kraft">
-          <input type="file" accept=".fit" hidden>
+          <input type="file" accept=".fit,.zip" hidden>
           <span class="drop-dot mine"></span>
           <strong data-i18n="dropKraft"></strong>
           <small data-i18n="dropSwimHint"></small>
@@ -129,17 +123,18 @@
         "./js/app.js": "./js/app.js?v=b21258f5",
         "./js/charts.js": "./js/charts.js?v=3aeaef9a",
         "./js/fit-io.js": "./js/fit-io.js?v=4198e120",
-        "./js/garmin-link.js": "./js/garmin-link.js?v=9e9faecc",
-        "./js/i18n.js": "./js/i18n.js?v=e4a4e4eb",
+        "./js/garmin-link.js": "./js/garmin-link.js?v=11a30732",
+        "./js/i18n.js": "./js/i18n.js?v=23edeeeb",
         "./js/modules/multi-edit.js": "./js/modules/multi-edit.js?v=063900bb",
-        "./js/modules/multi-ui.js": "./js/modules/multi-ui.js?v=51e34fd1",
+        "./js/modules/multi-ui.js": "./js/modules/multi-ui.js?v=a2661a1e",
         "./js/modules/run-merge.js": "./js/modules/run-merge.js?v=56d7fe59",
-        "./js/modules/run-ui.js": "./js/modules/run-ui.js?v=bbec33ca",
+        "./js/modules/run-ui.js": "./js/modules/run-ui.js?v=b47d14b8",
         "./js/modules/strength-edit.js": "./js/modules/strength-edit.js?v=b313009c",
-        "./js/modules/strength-ui.js": "./js/modules/strength-ui.js?v=da923a90",
+        "./js/modules/strength-ui.js": "./js/modules/strength-ui.js?v=df562d54",
         "./js/modules/swim-edit.js": "./js/modules/swim-edit.js?v=c4820108",
-        "./js/modules/swim-ui.js": "./js/modules/swim-ui.js?v=443d4df5",
-        "./js/track.js": "./js/track.js?v=edecc527"
+        "./js/modules/swim-ui.js": "./js/modules/swim-ui.js?v=df59589c",
+        "./js/track.js": "./js/track.js?v=edecc527",
+        "./js/zip.js": "./js/zip.js?v=519d0c11"
       }
     }
   </script>

@@ -25,7 +25,9 @@ Uhr nach einer Pause nicht wieder gestartet? Die FIT-Werkstatt füllt die fehlen
 
 Ergebnis: eine neue FIT-Datei, die du in Garmin Connect importierst („Daten importieren“). Danach die alte Aktivität löschen.
 
-Statt einer Datei kannst du auch den **Link der Aktivität aus Garmin Connect** einfügen. Dafür brauchst du die kleine Browser-Erweiterung im Ordner [`extension`](extension/) (Chrome/Edge, Anleitung dort).
+ZIP-Dateien aus „Original exportieren“ kannst du direkt hineinziehen, auspacken ist nicht nötig.
+
+Statt einer Datei kannst du in allen Bereichen auch den **Link der Aktivität aus Garmin Connect** einfügen: bei deinen eigenen Aktivitäten wird die Original-FIT-Datei geholt, bei der Begleitung die Aktivitätsdetails. Dafür brauchst du die kleine Browser-Erweiterung im Ordner [`extension`](extension/) (Chrome/Edge, Anleitung dort).
 
 ### Schwimmen (Becken)
 Jede Bahn als waagrechter Balken (eine Zeile pro Bahn, auch bei langen Einheiten gut bedienbar), Farbe nach Lage, Runden als Überschriften.
@@ -63,7 +65,9 @@ Forgot to restart your watch after a break? FIT-Werkstatt fills the missing part
 
 The result is a new FIT file to import into Garmin Connect ("Import Data"). Then delete the old activity.
 
-Instead of a file you can paste the **Garmin Connect activity link**. This needs the small browser extension in [`extension`](extension/) (Chrome/Edge, instructions there).
+ZIP files from "Export original" can be dropped in directly, no need to unzip.
+
+Instead of a file you can paste the **Garmin Connect activity link** in every area (your own activities: original FIT file; companion: activity details). This needs the small browser extension in [`extension`](extension/) (Chrome/Edge, instructions there).
 
 ### Swimming (pool)
 Every length as a horizontal bar (one row per length, easy to use even for long sessions), coloured by stroke, laps as headings. Split or merge lengths, mark as rest, change stroke, regroup laps, change pool length, undo (Ctrl+Z). Laps, session, SWOLF and pace are recalculated.

@@ -1,4 +1,6 @@
 // Oberflaeche fuer den Baustein "Schwimmen": Bahnen als waagrechte Balken (eine Zeile pro Bahn).
+import { mountLinkRow } from "../garmin-link.js";
+import { expandZips } from "../zip.js";
 import { t, getLang, onLang } from "../i18n.js";
 import { readFit, writeFit } from "../fit-io.js";
 import { swimFromFit, splitLength, mergeLengths, setStroke, setType, toggleLap, setPool, lapRanges, stats, buildSwim, STROKES } from "./swim-edit.js";
@@ -18,6 +20,7 @@ const fmtNum = (v, d = 0) => (v == null ? t("none") : v.toLocaleString(loc(), { 
 const strokeName = (s) => (s ? t("st_" + s) : t("none"));
 
 export function initSwim() {
+  mountLinkRow(document.querySelector("#drop-swim").closest(".drops"), "drop-swim", "fit", "glLabelMine");
   const el = $("#drop-swim"), input = $("input", el);
   const take = (f) => f && load(f);
   input.addEventListener("change", () => take(input.files[0]));
@@ -36,6 +39,7 @@ async function load(file) {
   const err = $("#swim-error");
   err.hidden = true;
   try {
+    file = (await expandZips([file]))[0];
     const fit = readFit(new Uint8Array(await file.arrayBuffer()));
     W.fit = fit; W.name = file.name.replace(/\.fit$/i, "");
     W.orig = swimFromFit(fit); W.st = W.orig; W.undo = []; W.sel.clear(); W.anchor = null;
@@ -45,7 +49,7 @@ async function load(file) {
     render();
   } catch (e) {
     const m = String(e?.message ?? e);
-    err.textContent = m === "not-fit" ? t("errNotFit") : m === "not-pool-swim" ? t("errNotSwim") : t("errGeneric", { m });
+    err.textContent = m === "not-fit" ? t("errNotFit") : m === "zip" || m === "zip-no-fit" ? t("errZip") : m === "not-pool-swim" ? t("errNotSwim") : t("errGeneric", { m });
     err.hidden = false;
     $("#swim-work").hidden = true;
   }
