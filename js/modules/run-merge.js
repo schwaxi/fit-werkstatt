@@ -519,6 +519,38 @@ export function buildMerge(mineFit, an, options = {}) {
   }
   closeSeg();
 
+  // Uebergaenge angleichen: Hoehe (Barometer driften), Kadenz und hochgerechneter Puls
+  // werden je Abschnitt so verschoben, dass sie am Rand genau an meine Werte anschliessen
+  // (Versatz am Anfang und am Ende, dazwischen linear uebergeblendet).
+  const cadOf = (r) => (r.cadence != null ? r.cadence + (r.fractionalCadence ?? 0) : null);
+  const setCad = (r, c) => { c = Math.round(c * 128) / 128; r.cadence = Math.floor(c); r.fractionalCadence = c - Math.floor(c); };
+  const blendFields = [
+    { get: (r) => r[altKey], set: (r, v) => (r[altKey] = v), ok: () => true },
+    { get: cadOf, set: setCad, ok: () => true },
+    { get: (r) => r.heartRate, set: (r, v) => (r.heartRate = Math.round(clamp(v, 40, 230))), ok: (i) => meta[i].hrSrc === "model" },
+  ];
+  for (const sg of sel) {
+    const idx = []; meta.forEach((m, i) => { if (m.src === "fill" && m.seg === sg.id) idx.push(i); });
+    if (!idx.length) continue;
+    const i0 = idx[0], i1 = idx.at(-1);
+    const prev = i0 > 0 && meta[i0 - 1].src === "mine" && meta[i0].t - meta[i0 - 1].t < 180 ? recs[i0 - 1] : null;
+    const next = i1 < recs.length - 1 && meta[i1 + 1].src === "mine" && meta[i1 + 1].t - meta[i1].t < 180 ? recs[i1 + 1] : null;
+    const tA = meta[i0].t, tB = meta[i1].t;
+    for (const F of blendFields) {
+      const first = idx.find((i) => F.ok(i) && F.get(recs[i]) != null), last = [...idx].reverse().find((i) => F.ok(i) && F.get(recs[i]) != null);
+      if (first == null) continue;
+      let dA = prev && F.get(prev) != null ? F.get(prev) - F.get(recs[first]) : null;
+      let dB = next && F.get(next) != null ? F.get(next) - F.get(recs[last]) : null;
+      if (dA == null && dB == null) continue;
+      if (dA == null) dA = dB; if (dB == null) dB = dA;
+      for (const i of idx) {
+        if (!F.ok(i) || F.get(recs[i]) == null) continue;
+        const f = tB > tA ? (meta[i].t - tA) / (tB - tA) : 0;
+        F.set(recs[i], F.get(recs[i]) + dA + (dB - dA) * f);
+      }
+    }
+  }
+
   // Pausen in der neuen Aktivitaet
   const pauses = [];
   for (let i = 1; i < meta.length; i++) {
