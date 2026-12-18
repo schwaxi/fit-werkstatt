@@ -86,6 +86,7 @@ node test/run-merge.test.mjs <aktivitaet.fit>
 node test/swim-edit.test.mjs <schwimmen.fit>
 node test/strength-edit.test.mjs <krafttraining.fit>
 node test/multi-edit.test.mjs <multisport.fit>
+node tools/stamp.mjs                # vor jedem Commit: Versionsstempel in index.html (gegen Browser-Cache)
 node test/make-demo.mjs <aktivitaet.fit> <ordner>   # Demo-Dateien mit kuenstlicher Luecke
 ```
 

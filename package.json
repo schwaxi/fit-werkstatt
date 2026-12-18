@@ -3,7 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node test/run-merge.test.mjs"
+    "test": "node test/run-merge.test.mjs",
+    "stamp": "node tools/stamp.mjs"
   },
   "devDependencies": {
     "@garmin/fitsdk": "21.223.0"
