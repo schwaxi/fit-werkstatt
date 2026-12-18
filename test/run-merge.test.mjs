@@ -67,4 +67,16 @@ const anG = analyze(cut, g);
 const resG = buildMerge(cut, anG, { useStrap: false });
 console.log("GPX: Punkte", g.pts.length, "Faktor", anG.factor.toFixed(3), "Distanz", resG.summary.distance.toFixed(0), "Puls", resG.hrStats);
 assert.ok(Math.abs(resG.summary.distance - orig.by.sessionMesgs[0].totalDistance) < 60, "GPX-Distanz");
+
+// Routen-Modus: GPX ohne Zeitstempel (Strava-Route)
+const route = gpx.replace(/<time>[^<]*<\/time>/g, "").replace(/<extensions>[\s\S]*?<\/extensions>/g, "");
+const r = trackFromGpx(route);
+assert.equal(r.kind, "route");
+const anR = analyze(cut, r);
+const segR = anR.segments.find((s) => Math.abs(s.min - T(before)) < 2);
+assert.ok(segR && segR.selected, "Routen-Abschnitt gefunden");
+const resR = buildMerge(cut, anR, {});
+console.log("Route: Abschnitt", segR.dist.toFixed(0), "m (wahr", cutDist.toFixed(0) + ")", "Distanz", resR.summary.distance.toFixed(0), "Puls", resR.hrStats);
+assert.ok(Math.abs(segR.dist - cutDist) < 40, "Routen-Distanz");
+assert.equal(readFit(writeFit(resR.list)).errors.length, 0);
 console.log("Alle Tests bestanden.");

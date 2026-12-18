@@ -48,9 +48,9 @@ export function trackFromGpx(text) {
     const lat = num(attrs.match(/lat="([^"]+)"/)?.[1]);
     const lon = num(attrs.match(/lon="([^"]+)"/)?.[1]);
     const time = tag(body, "time");
-    if (!time) continue;
+    if (lat == null || lon == null) continue;
     pts.push({
-      t: Date.parse(time) / 1000,
+      t: time ? Date.parse(time) / 1000 : null,
       lat, lon,
       alt: num(tag(body, "ele")),
       dist: null, speed: null,
@@ -58,11 +58,18 @@ export function trackFromGpx(text) {
       cad: num(tag(body, "cad")),
     });
   }
-  if (!pts.length) throw new Error("gpx-no-time");
-  pts.sort((a, b) => a.t - b.t);
-  fillDistanceAndSpeed(pts, true);
   const creator = text.match(/<gpx\b[^>]*creator="([^"]*)"/)?.[1] ?? "GPX";
-  return { kind: "gpx", device: creator, pts };
+  const timed = pts.filter((p) => p.t != null && Number.isFinite(p.t));
+  if (timed.length > pts.length * 0.9 && timed.length > 1) {
+    timed.sort((a, b) => a.t - b.t);
+    fillDistanceAndSpeed(timed, true);
+    return { kind: "gpx", device: creator, pts: timed };
+  }
+  // Keine Zeitstempel (z. B. Strava-Route): nur die Strecke, Distanz entlang der Route
+  if (pts.length < 2) throw new Error("gpx-empty");
+  let d = 0;
+  pts.forEach((p, i) => { if (i) d += haversine(pts[i - 1].lat, pts[i - 1].lon, p.lat, p.lon); p.t = null; p.dist = d; p.hr = null; p.cad = null; });
+  return { kind: "route", device: creator, pts };
 }
 
 /** Datei (Name + Bytes) automatisch als FIT oder GPX erkennen. */

@@ -1,7 +1,7 @@
 // Baustein "Lauf ergaenzen": fehlende Teile der eigenen Aktivitaet mit der
 // Aufzeichnung einer Begleitperson (FIT oder GPX) fuellen.
 // Reine Logik ohne DOM, damit sie auch in Node getestet werden kann.
-import { trackFromFit, makeSampler, toSc } from "../track.js";
+import { trackFromFit, makeSampler, toSc, haversine } from "../track.js";
 
 const FIT_EPOCH = 631065600; // 1989-12-31T00:00:00Z in Unix-Sekunden
 const sec = (d) => d.getTime() / 1000;
@@ -100,6 +100,7 @@ function linreg(pairs) {
  * mineFit: readFit-Ergebnis der eigenen Datei, colTrack: Spur der Begleitperson.
  */
 export function analyze(mineFit, colTrack, opts = {}) {
+  if (colTrack.kind === "route") return analyzeRoute(mineFit, colTrack);
   const mine = trackFromFit(mineFit).pts;
   if (mine.length < 2) throw new Error("mine-empty");
   if (colTrack.pts.length < 2) throw new Error("col-empty");
@@ -174,6 +175,105 @@ export function analyze(mineFit, colTrack, opts = {}) {
   };
 }
 
+// ---------------------------------------------------------------- Routen-Modus
+// Begleitung liefert nur eine Strecke ohne Zeitstempel (z. B. Strava-Route).
+// Fuer jede eigene Pause wird die Route zwischen Stopp- und Wiederstart-Punkt
+// gesucht und die Zeit gleichmaessig verteilt (optional mit Stehzeit am Anfang).
+
+function routeMatches(route, q, maxOff = 40) {
+  const out = []; let g = null;
+  route.forEach((p, i) => {
+    const d = haversine(p.lat, p.lon, q.lat, q.lon);
+    if (d >= maxOff) return;
+    if (g && i - g.last <= 30) { if (d < g.d) { g.d = d; g.i = i; } g.last = i; }
+    else { g = { i, d, last: i }; out.push(g); }
+  });
+  return out;
+}
+
+function synthRoute(route, s) {
+  const { i1, i2, min: p1, max: p2 } = s;
+  const stand = clamp(s.stand ?? 0, 0, (p2 - p1) - 1);
+  const d1 = route[i1].dist, d2 = route[i2].dist;
+  const t0 = p1 + stand, v = (d2 - d1) / (p2 - t0);
+  const pts = [];
+  let k = i1;
+  const at = (t) => {
+    const d = d1 + (t - t0) * v;
+    while (k < i2 - 1 && route[k + 1].dist < d) k++;
+    const a = route[k], b = route[k + 1] ?? a;
+    const f = b.dist > a.dist ? clamp((d - a.dist) / (b.dist - a.dist), 0, 1) : 0;
+    const alt = a.alt != null && b.alt != null ? a.alt + (b.alt - a.alt) * f + s.altOffset : null;
+    return { t, lat: a.lat + (b.lat - a.lat) * f, lon: a.lon + (b.lon - a.lon) * f, alt, dist: d, speed: v, hr: null, cad: null };
+  };
+  pts.push(at(t0));
+  for (let t = Math.floor(t0) + 1; t < p2; t++) pts.push(at(t));
+  pts.push(at(p2));
+  s.stand = stand; s.pts = pts; s.at = makeSampler(pts, 1e9);
+}
+
+function analyzeRoute(mineFit, route) {
+  const mine = trackFromFit(mineFit).pts;
+  if (mine.length < 2) throw new Error("mine-empty");
+  const R = route.pts;
+  const pauses = timerPauses(mineFit, mine);
+  const beats = heartbeatsFromFit(mineFit);
+  const beatAt = beatSampler(beats);
+  const posAt = (t, dir) => {
+    const c = mine.filter((p) => p.lat != null && (dir < 0 ? p.t <= t : p.t >= t));
+    return dir < 0 ? c.at(-1) : c[0];
+  };
+  const segments = [];
+  for (const q of pauses) {
+    const A = posAt(q.p1, -1), B = posAt(q.p2, 1);
+    if (!A || !B) continue;
+    let best = null;
+    for (const a of routeMatches(R, A)) for (const b of routeMatches(R, B)) {
+      if (b.i <= a.i) continue;
+      const dist = R[b.i].dist - R[a.i].dist, v = dist / (q.p2 - q.p1);
+      if (dist < 50 || v < 0.5 || v > 7) continue;
+      let jump = false; // Route selbst hat dort eine GPS-Luecke (Luftlinie) -> nicht verwenden
+      for (let i = a.i + 1; i <= b.i && !jump; i++) jump = R[i].dist - R[i - 1].dist > 200;
+      if (jump) continue;
+      if (!best || dist < best.dist) best = { i1: a.i, i2: b.i, dist };
+    }
+    if (!best) continue;
+    const alts = [A.alt != null && R[best.i1].alt != null ? A.alt - R[best.i1].alt : null, B.alt != null && R[best.i2].alt != null ? B.alt - R[best.i2].alt : null].filter((x) => x != null);
+    let n = 0, k = 0;
+    for (let t = Math.ceil(q.p1); t < q.p2; t += 5) { n++; if (beatAt(t) != null) k++; }
+    const s = {
+      kind: "gap", mode: "route", min: q.p1, max: q.p2, a: q.p1, b: q.p2, ...best,
+      stand: 0, standMax: Math.min(900, Math.floor((q.p2 - q.p1) * 0.5)),
+      altOffset: alts.length ? alts.reduce((x, y) => x + y) / alts.length : 0,
+      selected: best.dist >= 100, strap: n ? k / n : 0,
+    };
+    synthRoute(R, s);
+    segments.push(s);
+  }
+  if (!segments.length) throw new Error("route-no-match");
+  segments.forEach((sg, i) => (sg.id = i));
+  const cads = mine.filter((p) => p.speed > 2 && p.cad > 50).map((p) => p.cad);
+  const an = {
+    mode: "route", mine, routePts: R, colDevice: route.device, colKind: "route",
+    offset: 0, pauses, beats, factor: 1, hrModel: null, cadRatio: 1, altOffset: 0, segments,
+    cadFallback: cads.length ? median(cads) : null, overlapSeconds: 0, hasColHr: false, hasColCad: false,
+  };
+  refreshRouteCol(an);
+  return an;
+}
+
+function refreshRouteCol(an) {
+  an.col = an.segments.flatMap((s) => s.pts).sort((a, b) => a.t - b.t);
+  an.colAt = makeSampler(an.col, 1e9);
+}
+
+/** Stehzeit am Anfang eines Routen-Abschnitts aendern (Sekunden). */
+export function setStand(an, seg, stand) {
+  seg.stand = stand;
+  synthRoute(an.routePts, seg);
+  refreshRouteCol(an);
+}
+
 // ---------------------------------------------------------------- Zusammenfuehren
 
 const DROP = new Set(["record", "event", "lap", "session", "activity", "split", "splitSummary", "timeInZone"]);
@@ -211,13 +311,15 @@ export function buildMerge(mineFit, an, options = {}) {
     const s = beatAt(t); if (s != null) return [Math.round(s), "strap"];
     const m = monAt?.(t, "hr"); if (m != null) return [Math.round(m), "monitor"];
     if (an.hrModel && p.hr > 0) return [Math.round(clamp(an.hrModel.a * p.hr + an.hrModel.b, 40, 230)), "model"];
+    const i = mineHrAt(t, "hr"); if (i != null) return [Math.round(i), "interp"];
     return [null, "none"];
   };
+  const mineHrAt = makeSampler(an.mine.filter((p) => p.hr > 0), 1e9);
 
   // Folge aus eigenen und gefuellten Punkten
   const seq = origRecs.map((r) => ({ t: sec(r.timestamp), src: "mine", r }));
   for (const s of sel) {
-    for (const p of an.col) {
+    for (const p of s.pts ?? an.col) {
       const inside = s.kind === "before" ? p.t >= s.a && p.t < s.b : s.kind === "after" ? p.t > s.a && p.t <= s.b : p.t > s.a && p.t < s.b;
       if (inside) seq.push({ t: Math.round(p.t), src: "fill", seg: s, p });
     }
@@ -227,9 +329,9 @@ export function buildMerge(mineFit, an, options = {}) {
   const uniq = seq.filter((x, i) => i === 0 || x.t !== seq[i - 1].t);
 
   // Distanzen und Datensaetze erzeugen
-  const colDist = (t) => an.colAt(clamp(t, an.col[0].t, an.col.at(-1).t), "dist") ?? 0;
+  const colDist = (s, t) => { const P = s.pts ?? an.col, at = s.at ?? an.colAt; return at(clamp(t, P[0].t, P.at(-1).t), "dist") ?? 0; };
   let added = 0, last = 0, cur = null, base = 0, ref = 0;
-  const closeSeg = () => { if (cur) { added += (colDist(cur.b) - ref) * f; cur = null; } };
+  const closeSeg = () => { if (cur) { added += (colDist(cur, cur.b) - ref) * f; cur = null; } };
   const recs = [], meta = [];
   for (const x of uniq) {
     if (x.src === "mine") {
@@ -239,7 +341,7 @@ export function buildMerge(mineFit, an, options = {}) {
       last = r.distance ?? last;
       recs.push(r); meta.push({ t: x.t, src: "mine", hrSrc: "mine" });
     } else {
-      if (x.seg !== cur) { closeSeg(); cur = x.seg; base = last; ref = colDist(cur.a); }
+      if (x.seg !== cur) { closeSeg(); cur = x.seg; base = last; ref = colDist(cur, cur.a); }
       const p = x.p;
       const d = base + (p.dist - ref) * f;
       last = d;
@@ -249,7 +351,8 @@ export function buildMerge(mineFit, an, options = {}) {
       if (p.alt != null) r[altKey] = p.alt + an.altOffset;
       if (p.speed != null) r[spdKey] = Math.max(0, p.speed * f);
       if (hr != null) r.heartRate = hr;
-      if (p.cad > 0) { const c = Math.round(p.cad * an.cadRatio * 128) / 128; r.cadence = Math.floor(c); r.fractionalCadence = c - Math.floor(c); }
+      const cad = p.cad > 0 ? p.cad * an.cadRatio : an.cadFallback;
+      if (cad > 0) { const c = Math.round(cad * 128) / 128; r.cadence = Math.floor(c); r.fractionalCadence = c - Math.floor(c); }
       if (tmpl?.activityType) r.activityType = tmpl.activityType;
       recs.push(r); meta.push({ t: x.t, src: "fill", hrSrc, seg: x.seg.id });
     }

@@ -2,7 +2,7 @@
 import { t, getLang, onLang, applyStatic } from "../i18n.js";
 import { readFit, writeFit } from "../fit-io.js";
 import { trackFromFile } from "../track.js";
-import { analyze, buildMerge, monitorHrFromFit } from "./run-merge.js";
+import { analyze, buildMerge, monitorHrFromFit, setStand } from "./run-merge.js";
 import { lineChart, smooth, timeAxis } from "../charts.js";
 
 const S = { mineFit: null, mineName: "", colTrack: null, monitor: [], monFiles: 0, an: null, res: null,
@@ -42,7 +42,8 @@ function showError(msg) { const e = $("#run-error"); e.textContent = msg; e.hidd
 function errText(err) {
   const m = String(err?.message ?? err);
   if (m === "not-fit") return t("errNotFit");
-  if (m === "gpx-no-time") return t("errGpx");
+  if (m === "gpx-no-time" || m === "gpx-empty") return t("errGpx");
+  if (m === "route-no-match") return t("errRouteNoMatch");
   return t("errGeneric", { m });
 }
 
@@ -99,14 +100,18 @@ function renderWork() {
   w.innerHTML = `
   <div class="grid2">
     <div class="card"><h2 data-i18n="compare"></h2>
-      <dl class="kv">
+      ${an.mode === "route" ? `<dl class="kv">
+        <dt data-i18n="routeMode"></dt><dd>${esc(t("routeModeTxt"))}</dd>
+        <dt data-i18n="cadFallback"></dt><dd>${an.cadFallback ? Math.round(an.cadFallback * 2) + " spm" : t("none")}</dd>
+        <dt data-i18n="altOffset"></dt><dd>${num(an.segments[0].altOffset, 1)} m</dd>
+      </dl><p class="note">${esc(t("routeHint"))}</p>` : `<dl class="kv">
         <dt data-i18n="offset"></dt><dd>${an.offset} s</dd>
         <dt data-i18n="factor"></dt><dd>${num(an.factor, 3)}</dd>
         <dt data-i18n="hrModel"></dt><dd>${esc(hrTxt)}</dd>
         <dt data-i18n="cadRatio"></dt><dd>${num(an.cadRatio, 3)}</dd>
         <dt data-i18n="altOffset"></dt><dd>${num(an.altOffset, 1)} m</dd>
         <dt data-i18n="overlap"></dt><dd>${fmtDur(an.overlapSeconds)}</dd>
-      </dl>
+      </dl>`}
       ${an.beats.length ? `<p class="hint">❤ ${esc(t("strapFound"))}</p>` : ""}
     </div>
     <div class="card"><h2 data-i18n="options"></h2>
@@ -155,23 +160,27 @@ function renderSegments() {
         <span class="meta" data-meta></span>
         ${s.strap > 0.5 ? `<span class="badge">❤ ${esc(t("strap", { p: Math.round(s.strap * 100) }))}</span>` : ""}
       </div>
-      <div class="ranges">
+      ${s.mode === "route" ? `<div class="ranges">
+        <span>${esc(t("stand"))}</span><input type="range" data-k="stand" min="0" max="${s.standMax}" step="5" value="${s.stand}"><output data-o="stand"></output>
+        <span></span><small>${esc(t("standHint"))}</small><span></span>
+      </div>` : `<div class="ranges">
         <span>${esc(t("from"))}</span><input type="range" data-k="a" min="${s.min}" max="${s.max}" step="1" value="${s.a}"><output data-o="a"></output>
         <span>${esc(t("to"))}</span><input type="range" data-k="b" min="${s.min}" max="${s.max}" step="1" value="${s.b}"><output data-o="b"></output>
-      </div>
+      </div>`}
     </div>`).join("");
   box.querySelectorAll(".seg-row").forEach((row) => {
     const s = segs[row.dataset.id];
     const upd = () => {
       row.classList.toggle("on", s.selected);
-      $("[data-o=a]", row).textContent = fmtClock(s.a);
-      $("[data-o=b]", row).textContent = fmtClock(s.b);
+      if (s.mode === "route") $("[data-o=stand]", row).textContent = fmtDur(s.stand) + " " + t("min");
+      else { $("[data-o=a]", row).textContent = fmtClock(s.a); $("[data-o=b]", row).textContent = fmtClock(s.b); }
       const d = S.an.colAt ? segDist(s) : 0;
       $("[data-meta]", row).textContent = `${fmtClock(s.a)} – ${fmtClock(s.b)} · ${fmtDur(s.b - s.a)} ${t("min")} · ${fmtKm(d)}`;
     };
     $("input[type=checkbox]", row).onchange = (e) => { s.selected = e.target.checked; upd(); recompute(); };
     row.querySelectorAll("input[type=range]").forEach((r) => r.addEventListener("input", () => {
       const v = Number(r.value);
+      if (r.dataset.k === "stand") { setStand(S.an, s, v); upd(); recomputeSoon(); return; }
       if (r.dataset.k === "a") s.a = Math.min(v, s.b - 1); else s.b = Math.max(v, s.a + 1);
       r.value = s[r.dataset.k];
       upd(); recomputeSoon();
@@ -180,6 +189,7 @@ function renderSegments() {
   });
 }
 function segDist(s) {
+  if (s.mode === "route") return s.dist;
   const c = S.an.col, at = S.an.colAt;
   const cl = (x) => Math.min(c.at(-1).t, Math.max(c[0].t, x));
   const f = S.opts.distFactor ? S.an.factor : 1;
@@ -243,7 +253,7 @@ function renderMap() {
   if (map) { map.remove(); map = null; }
   map = L.map("map", { scrollWheelZoom: false });
   L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(map);
-  const col = L.polyline(lines(S.an.col, 30), { color: "#8a929b", weight: 3, dashArray: "6 6" }).addTo(map);
+  const col = L.polyline(lines(S.an.routePts ?? S.an.col, 30), { color: "#8a929b", weight: 3, dashArray: "6 6" }).addTo(map);
   L.polyline(lines(S.an.mine, 10), { color: "#1f6fd1", weight: 4 }).addTo(map);
   fillLayer = L.layerGroup().addTo(map);
   const b = col.getBounds();
