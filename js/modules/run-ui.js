@@ -2,7 +2,7 @@
 import { t, getLang, onLang, applyStatic } from "../i18n.js";
 import { readFit, writeFit } from "../fit-io.js";
 import { trackFromFile } from "../track.js";
-import { analyze, buildMerge, monitorHrFromFit, setStand, setGradeMode } from "./run-merge.js";
+import { analyze, buildMerge, monitorHrFromFit, setStand, setGradeMode, setRouteCandidate } from "./run-merge.js";
 import { lineChart, smooth, timeAxis } from "../charts.js";
 
 const S = { mineFit: null, mineName: "", colTrack: null, monitor: [], monFiles: 0, an: null, res: null,
@@ -167,6 +167,10 @@ function renderSegments() {
       ${s.mode === "route" ? `<div class="ranges">
         <span>${esc(t("stand"))}</span><input type="range" data-k="stand" min="0" max="${s.standMax}" step="5" value="${s.stand}"><output data-o="stand"></output>
         <span></span><small>${esc(t("standHint"))}</small><span></span>
+        ${s.cands?.length > 1 ? `<span>${esc(t("variant"))}</span><select data-k="cand">${s.cands.map((c, k) => `<option value="${k}" ${k === s.cand ? "selected" : ""}>${esc(t("variantOpt", {
+          n: k + 1, d: fmtKm(c.dist), p: fmtPace(1000 / c.v),
+          a: num(S.an.routePts[c.i1].dist / 1000, 1), b: num(S.an.routePts[c.i2].dist / 1000, 1) }))}</option>`).join("")}</select><span></span>
+        <span></span><small>${esc(t("variantHint"))}</small><span></span>` : ""}
       </div>` : `<div class="ranges">
         <span>${esc(t("from"))}</span><input type="range" data-k="a" min="${s.min}" max="${s.max}" step="1" value="${s.a}"><output data-o="a"></output>
         <span>${esc(t("to"))}</span><input type="range" data-k="b" min="${s.min}" max="${s.max}" step="1" value="${s.b}"><output data-o="b"></output>
@@ -181,6 +185,8 @@ function renderSegments() {
       const d = S.an.colAt ? segDist(s) : 0;
       $("[data-meta]", row).textContent = `${fmtClock(s.a)} – ${fmtClock(s.b)} · ${fmtDur(s.b - s.a)} ${t("min")} · ${fmtKm(d)}`;
     };
+    const cs = $("select[data-k=cand]", row);
+    if (cs) cs.onchange = () => { setRouteCandidate(S.an, s, Number(cs.value)); upd(); recompute(); };
     $("input[type=checkbox]", row).onchange = (e) => { s.selected = e.target.checked; upd(); recompute(); };
     row.querySelectorAll("input[type=range]").forEach((r) => r.addEventListener("input", () => {
       const v = Number(r.value);
@@ -285,8 +291,9 @@ function renderCharts() {
     ],
   });
   const pace = (pts) => smooth(pts.map(([tt, v]) => [tt, v > 1.2 ? 1000 / v : null]), 10);
+  const elevPts = [...S.an.mine.map((p) => [p.t, p.alt]), ...fillPts.map(([m, r]) => [m.t, r.enhancedAltitude ?? r.altitude])].sort((x, y) => x[0] - y[0]);
   $("#c-pace").innerHTML = lineChart({
-    t0, t1, bands, invert: true, fmt: (v) => fmtDur(v),
+    t0, t1, bands, invert: true, fmt: (v) => fmtDur(v), bg: { pts: elevPts, label: t("elev") },
     series: [
       { pts: pace(S.an.col.map((p) => [p.t, p.speed * (S.opts.distFactor ? S.an.factor : 1)])), color: "#8a929b", width: 1, opacity: 0.8 },
       { pts: pace(S.an.mine.map((p) => [p.t, p.speed])), color: "#1f6fd1", gap: 10 },

@@ -21,7 +21,8 @@ export function timeAxis(t0, t1, y, x0 = 60, x1 = W - 10) {
 
 /**
  * Liniendiagramm.
- * opts: { t0, t1, height, series:[{pts:[[t,v]], color, width, dash, gap}], bands:[[a,b]], fmt:(v)=>str, invert }
+ * opts: { t0, t1, height, series:[{pts:[[t,v]], color, width, dash, gap}], bands:[[a,b]], fmt:(v)=>str, invert,
+ *         bg: { pts:[[t,v]], color, gap } }  (bg = Hintergrundflaeche mit eigener Skala, z. B. Hoehenprofil)
  */
 export function lineChart(opts) {
   const { t0, t1, height = 170, series, bands = [], fmt = (v) => Math.round(v), invert = false } = opts;
@@ -35,6 +36,24 @@ export function lineChart(opts) {
   const X = (t) => x0 + (t - t0) / (t1 - t0) * (x1 - x0);
   const Y = (v) => { const f = (Math.min(hi, Math.max(lo, v)) - lo) / (hi - lo); return invert ? y0 + f * (y1 - y0) : y1 - f * (y1 - y0); };
   let svg = `<svg viewBox="0 0 ${W} ${height}" role="img">`;
+  if (opts.bg?.pts?.length) {
+    const bv = opts.bg.pts.map((p) => p[1]).filter((v) => v != null && Number.isFinite(v));
+    if (bv.length) {
+      const blo = Math.min(...bv), bhi = Math.max(...bv) + 1e-6;
+      const BY = (v) => y1 - (v - blo) / (bhi - blo) * (y1 - y0) * 0.9;
+      let d = "", start = null, prev = null;
+      const close = () => { if (start != null) d += `L${X(prev).toFixed(1)} ${y1}L${X(start).toFixed(1)} ${y1}Z`; };
+      for (const [t, v] of opts.bg.pts) {
+        if (v == null || !Number.isFinite(v)) continue;
+        if (prev == null || t - prev > (opts.bg.gap ?? 30)) { close(); d += `M${X(t).toFixed(1)} ${BY(v).toFixed(1)}`; start = t; }
+        else d += `L${X(t).toFixed(1)} ${BY(v).toFixed(1)}`;
+        prev = t;
+      }
+      close();
+      svg += `<path d="${d}" fill="${opts.bg.color ?? "#9aa3ab"}" opacity=".16" stroke="none"/>`;
+      svg += `<text x="${x1}" y="${y0 + 10}" font-size="10" fill="#8a929b" text-anchor="end">${opts.bg.label ?? ""} ${Math.round(blo)}–${Math.round(bhi)} m</text>`;
+    }
+  }
   for (const [a, b] of bands) svg += `<rect x="${X(a)}" y="${y0}" width="${Math.max(1, X(b) - X(a))}" height="${y1 - y0}" fill="#e8741a" opacity=".08"/>`;
   svg += timeAxis(t0, t1, y1, x0, x1);
   for (let k = 0; k <= 3; k++) {

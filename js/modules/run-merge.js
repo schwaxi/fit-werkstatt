@@ -291,7 +291,7 @@ function analyzeRoute(mineFit, route) {
   for (const q of pauses) {
     const A = posAt(q.p1, -1), B = posAt(q.p2, 1);
     if (!A || !B) continue;
-    let best = null;
+    const cands = [];
     for (const a of routeMatches(R, A)) for (const b of routeMatches(R, B)) {
       if (b.i <= a.i) continue;
       const dist = R[b.i].dist - R[a.i].dist, v = dist / (q.p2 - q.p1);
@@ -299,18 +299,18 @@ function analyzeRoute(mineFit, route) {
       let jump = false; // Route selbst hat dort eine GPS-Luecke (Luftlinie) -> nicht verwenden
       for (let i = a.i + 1; i <= b.i && !jump; i++) jump = R[i].dist - R[i - 1].dist > 200;
       if (jump) continue;
-      // Bei sich kreuzenden Routen: die Stelle, deren Tempo am besten zu meinem passt
-      const score = Math.abs(Math.log(v / vMine));
-      if (!best || score < best.score) best = { i1: a.i, i2: b.i, dist, score };
+      // Bei sich kreuzenden Routen gibt es mehrere Moeglichkeiten: nach passendem Tempo sortieren
+      const alts = [A.alt != null && R[a.i].alt != null ? A.alt - R[a.i].alt : null, B.alt != null && R[b.i].alt != null ? B.alt - R[b.i].alt : null].filter((x) => x != null);
+      cands.push({ i1: a.i, i2: b.i, dist, v, score: Math.abs(Math.log(v / vMine)), altOffset: alts.length ? alts.reduce((x, y) => x + y) / alts.length : 0 });
     }
-    if (!best) continue;
-    const alts = [A.alt != null && R[best.i1].alt != null ? A.alt - R[best.i1].alt : null, B.alt != null && R[best.i2].alt != null ? B.alt - R[best.i2].alt : null].filter((x) => x != null);
+    if (!cands.length) continue;
+    cands.sort((x, y) => x.score - y.score);
+    const best = cands[0];
     let n = 0, k = 0;
     for (let t = Math.ceil(q.p1); t < q.p2; t += 5) { n++; if (beatAt(t) != null) k++; }
     const s = {
       kind: "gap", mode: "route", min: q.p1, max: q.p2, a: q.p1, b: q.p2, ...best,
-      stand: 0, standMax: Math.min(900, Math.floor((q.p2 - q.p1) * 0.5)),
-      altOffset: alts.length ? alts.reduce((x, y) => x + y) / alts.length : 0,
+      cands, cand: 0, stand: 0, standMax: Math.min(900, Math.floor((q.p2 - q.p1) * 0.5)),
       selected: best.dist >= 100, strap: n ? k / n : 0,
     };
     synthRoute(ctx, s);
@@ -336,6 +336,15 @@ function refreshRouteCol(an) {
 /** Stehzeit am Anfang eines Routen-Abschnitts aendern (Sekunden). */
 export function setStand(an, seg, stand) {
   seg.stand = stand;
+  synthRoute(an, seg);
+  refreshRouteCol(an);
+}
+
+/** Andere Routenvariante fuer einen Abschnitt waehlen (bei sich kreuzenden Routen). */
+export function setRouteCandidate(an, seg, k) {
+  const c = seg.cands[k];
+  if (!c) return;
+  Object.assign(seg, { i1: c.i1, i2: c.i2, dist: c.dist, altOffset: c.altOffset, cand: k });
   synthRoute(an, seg);
   refreshRouteCol(an);
 }
