@@ -1,0 +1,245 @@
+// Messwerte bereinigen: auffaellige Stellen im Puls finden und korrigieren (ohne DOM).
+//
+// Zustand: recs = [{ t (Sek.), hr (bpm oder null), d (Meter oder null) }] je Messpunkt,
+// Indizes genau wie in der FIT-Datei. ops = [{ a, b, mode: "invalid" | "interp" | "set", value? }]
+// (Indexbereich in recs, inklusive), in der Reihenfolge angewandt.
+// Die wirksamen Werte kommen immer aus applyOps(recs, ops).
+
+const sec = (d) => (d instanceof Date ? d.getTime() / 1000 : d);
+const r3 = (v) => Math.round(v * 1000) / 1000;
+
+// Grenzen wie bei OpenAthlete: darunter/darueber ist der Wert ein Sensorfehler
+export const HR_MIN = 30, HR_MAX = 230;
+// Spitze: Abweichung vom Median der 10 gueltigen Nachbarn davor und danach (wie OpenAthlete)
+export const HR_JUMP = 30, HR_HALF = 10;
+// Stillstand: gleicher Wert ueber mindestens so viele Sekunden
+export const HR_FLAT_S = 60;
+
+/** Liest die Messpunkte einer gelesenen FIT-Datei (readFit). */
+export function cleanFromFit(fit) {
+  const R = fit.by.recordMesgs ?? [];
+  if (!R.length) throw new Error("no-records");
+  const ts = R.map((r) => (r.timestamp ? sec(r.timestamp) : null));
+  const fi = ts.findIndex((t) => t != null);
+  if (fi < 0) throw new Error("no-time");
+  for (let i = fi - 1; i >= 0; i--) ts[i] = ts[i + 1] - 1;
+  for (let i = fi + 1; i < ts.length; i++) if (ts[i] == null) ts[i] = ts[i - 1] + 1;
+  const recs = R.map((r, i) => ({ t: ts[i], hr: r.heartRate > 0 ? r.heartRate : null, d: r.distance ?? null }));
+  return { recs, t0: recs[0].t, t1: recs.at(-1).t };
+}
+
+/** Wirksame Werte: recs mit allen ops in Reihenfolge angewandt (null = kein Wert). */
+export function applyOps(recs, ops) {
+  const eff = recs.map((r) => r.hr);
+  for (const op of ops) {
+    const a = Math.max(0, Math.floor(op.a)), b = Math.min(eff.length - 1, Math.floor(op.b));
+    if (!(b >= a)) continue;
+    if (op.mode === "invalid") { for (let i = a; i <= b; i++) eff[i] = null; continue; }
+    if (op.mode === "set") {
+      const v = Math.round(Number(op.value));
+      for (let i = a; i <= b; i++) eff[i] = Number.isFinite(v) ? v : null;
+      continue;
+    }
+    if (op.mode === "interp") {
+      let i0 = a - 1; while (i0 >= 0 && eff[i0] == null) i0--;
+      let i1 = b + 1; while (i1 < eff.length && eff[i1] == null) i1++;
+      for (let i = a; i <= b; i++) {
+        if (i0 < 0 && i1 >= eff.length) eff[i] = null;
+        else if (i0 < 0) eff[i] = eff[i1];
+        else if (i1 >= eff.length) eff[i] = eff[i0];
+        else eff[i] = Math.round(eff[i0] + ((eff[i1] - eff[i0]) * (recs[i].t - recs[i0].t)) / ((recs[i1].t - recs[i0].t) || 1));
+      }
+    }
+  }
+  return eff;
+}
+
+const median = (v) => {
+  if (!v.length) return 0;
+  const s = [...v].sort((p, q) => p - q), m = s.length >> 1;
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+};
+
+/**
+ * Auffaellige Stellen in den wirksamen Werten.
+ * Liefert [{ kind: "range" | "spike" | "high" | "flat", a, b, action: "invalid" | "interp",
+ *            t0, t1, n, min, max }], nach Zeit sortiert; ueberlappende Stellen nur einmal.
+ * hrMax > 0: alles darueber wird als "high" gemeldet.
+ */
+export function detect(recs, eff, { hrMax = 0 } = {}) {
+  const n = eff.length, out = [];
+  const taken = new Uint8Array(n);
+  const take = (f) => {
+    for (let i = f.a; i <= f.b; i++) if (taken[i]) return;
+    for (let i = f.a; i <= f.b; i++) taken[i] = 1;
+    out.push(f);
+  };
+  const ok = (v) => v != null && v >= HR_MIN && v <= HR_MAX;
+
+  // 1. unmoegliche Werte
+  for (let i = 0; i < n;) {
+    if (eff[i] != null && !ok(eff[i])) {
+      let j = i; while (j + 1 < n && eff[j + 1] != null && !ok(eff[j + 1])) j++;
+      take({ kind: "range", a: i, b: j, action: "invalid" });
+      i = j + 1;
+    } else i++;
+  }
+
+  // 2. Spitzen: Abweichung vom Median der Nachbarn (je 10 gueltige davor und danach)
+  const flagged = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    if (!ok(eff[i])) continue;
+    const nb = [];
+    for (let j = i - 1; j >= 0 && nb.length < HR_HALF; j--) if (ok(eff[j])) nb.push(eff[j]);
+    for (let j = i + 1, k = 0; j < n && k < HR_HALF; j++) if (ok(eff[j])) { nb.push(eff[j]); k++; }
+    if (nb.length < 4) continue;
+    if (Math.abs(eff[i] - median(nb)) > HR_JUMP) flagged[i] = 1;
+  }
+  for (let i = 0; i < n;) {
+    if (flagged[i]) {
+      let j = i; while (j + 1 < n && flagged[j + 1]) j++;
+      take({ kind: "spike", a: i, b: j, action: "interp" });
+      i = j + 1;
+    } else i++;
+  }
+
+  // 3. ueber Maximalpuls (nur wenn einer gesetzt ist)
+  if (hrMax > 0) {
+    for (let i = 0; i < n;) {
+      if (eff[i] != null && eff[i] > hrMax) {
+        let j = i; while (j + 1 < n && eff[j + 1] != null && eff[j + 1] > hrMax) j++;
+        take({ kind: "high", a: i, b: j, action: "invalid" });
+        i = j + 1;
+      } else i++;
+    }
+  }
+
+  // 4. Stillstand: derselbe Wert ueber laengere Zeit
+  for (let i = 0; i < n;) {
+    const v = eff[i];
+    if (v == null) { i++; continue; }
+    let j = i; while (j + 1 < n && eff[j + 1] === v) j++;
+    if (recs[j].t - recs[i].t >= HR_FLAT_S) take({ kind: "flat", a: i, b: j, action: "invalid" });
+    i = j + 1;
+  }
+
+  out.sort((p, q) => p.a - q.a);
+  return out.map((f) => {
+    const vals = eff.slice(f.a, f.b + 1).filter((v) => v != null);
+    return { ...f, n: f.b - f.a + 1, t0: recs[f.a].t, t1: recs[f.b].t, min: Math.min(...vals), max: Math.max(...vals) };
+  });
+}
+
+/** Kennzahlen ueber die Messpunkte: zeitgewichteter Mittelwert (Luecken zaehlen nicht), Maximum. */
+export function stats(recs, eff) {
+  let sum = 0, w = 0, max = null, n = 0;
+  for (let i = 0; i < recs.length; i++) {
+    const v = eff[i];
+    if (v == null) continue;
+    const dt = i + 1 < recs.length ? recs[i + 1].t - recs[i].t : 1;
+    const wt = Math.max(1, Math.min(dt, 10));
+    sum += v * wt; w += wt; n++;
+    if (max == null || v > max) max = v;
+  }
+  return { avg: w ? Math.round(sum / w) : null, max, n, missing: recs.length - n };
+}
+
+/** Messpunkt-Bereich [a, b] zu einem Zeitfenster (Sekunden, inklusive), oder null. */
+export function rangeOf(recs, a, b) {
+  let i0 = -1, i1 = -1;
+  for (let i = 0; i < recs.length; i++) {
+    const tt = recs[i].t;
+    if (tt < a || tt > b) continue;
+    if (i0 < 0) i0 = i;
+    i1 = i;
+  }
+  return i0 < 0 ? null : { a: i0, b: i1 };
+}
+
+/** Puls einer Runde oder Sitzung aus den wirksamen Werten (Zeitfenster a..b). */
+function windowStats(recs, eff, a, b) {
+  let sum = 0, w = 0, max = null;
+  for (let i = 0; i < recs.length; i++) {
+    const v = eff[i];
+    if (v == null) continue;
+    const tt = recs[i].t;
+    if (tt < a || tt > b) continue;
+    const dt = i + 1 < recs.length ? recs[i + 1].t - tt : 1;
+    const wt = Math.max(1, Math.min(dt, 10));
+    sum += v * wt; w += wt;
+    if (max == null || v > max) max = v;
+  }
+  return w ? { avg: Math.round(sum / w), max } : null;
+}
+
+/** Zeit in den Pulszonen (Sekunden je Zone) aus den wirksamen Werten; bounds = obere Grenzen. */
+export function zoneTimes(recs, eff, a, b, bounds) {
+  const out = new Array(bounds.length).fill(0);
+  for (let i = 0; i < recs.length; i++) {
+    const v = eff[i];
+    if (v == null) continue;
+    const tt = recs[i].t;
+    if (tt < a || tt > b) continue;
+    let k = bounds.findIndex((lim) => v <= lim);
+    if (k < 0) k = bounds.length - 1;
+    const dt = i + 1 < recs.length ? recs[i + 1].t - tt : 1;
+    out[k] += Math.max(1, Math.min(dt, 10));
+  }
+  return out.map(r3);
+}
+
+/**
+ * Baut die Nachrichtenliste der neuen FIT-Datei: Messpunkte mit den wirksamen Werten
+ * (fehlender Wert = Feld weggelassen), Ø- und Maximalpuls von Runden und Sitzungen neu,
+ * Pulszonen neu (falls die Datei welche hat). Alles andere bleibt wie aufgezeichnet.
+ */
+export function buildClean(fit, recs, eff, { markNew = true } = {}) {
+  const S0 = fit.by.sessionMesgs ?? [], L0 = fit.by.lapMesgs ?? [];
+  const win = (o) => {
+    if (!o.startTime) return null;
+    const a = sec(o.startTime);
+    return [a, a + (o.totalElapsedTime ?? o.totalTimerTime ?? 0)];
+  };
+  const zones = (o, a, b) =>
+    Array.isArray(o.timeInHrZone) && Array.isArray(o.hrZoneHighBoundary) && o.hrZoneHighBoundary.length
+      ? zoneTimes(recs, eff, a, b, o.hrZoneHighBoundary) : o.timeInHrZone;
+
+  const fix = (o) => {
+    const w = win(o);
+    if (!w) return { ...o };
+    // Nur neu rechnen, wenn in diesem Zeitfenster wirklich ein Wert geaendert wurde
+    let touched = false;
+    for (let i = 0; i < recs.length && !touched; i++)
+      if (eff[i] !== recs[i].hr && recs[i].t >= w[0] && recs[i].t <= w[1]) touched = true;
+    if (!touched) return { ...o };
+    const st = windowStats(recs, eff, w[0], w[1]);
+    const m = { ...o };
+    if (st) { m.avgHeartRate = st.avg; m.maxHeartRate = st.max; }
+    else { delete m.avgHeartRate; delete m.maxHeartRate; }
+    if (Array.isArray(o.timeInHrZone)) m.timeInHrZone = zones(o, w[0], w[1]);
+    return m;
+  };
+  const sessions = S0.map(fix), laps = L0.map(fix);
+
+  const list = [];
+  let k = 0, si = 0, li = 0;
+  for (const x of fit.list) {
+    if (x.name === "record") {
+      const i = k++;
+      const v = eff[i];
+      if (v === recs[i].hr) { list.push(x); continue; }
+      const m = { ...x.m };
+      if (v == null) delete m.heartRate; else m.heartRate = Math.round(v);
+      list.push({ ...x, m });
+      continue;
+    }
+    if (x.name === "session") { list.push({ ...x, m: sessions[si++] ?? x.m }); continue; }
+    if (x.name === "lap") { list.push({ ...x, m: laps[li++] ?? x.m }); continue; }
+    if (x.name === "fileId" && markNew && x.m.timeCreated instanceof Date) {
+      list.push({ ...x, m: { ...x.m, timeCreated: new Date(x.m.timeCreated.getTime() + 1000) } });
+      continue;
+    }
+    list.push(x);
+  }
+  return { list, sessions, laps };
+}

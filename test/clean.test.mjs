@@ -1,0 +1,124 @@
+// Aufruf: node test/clean.test.mjs <aktivitaet.fit> [out.fit]
+import fs from "fs";
+import assert from "assert/strict";
+import { readFit, writeFit } from "../js/fit-io.js";
+import { cleanFromFit, applyOps, detect, stats, rangeOf, zoneTimes, buildClean } from "../js/modules/clean-edit.js";
+
+// ------------------------------------------------ Kunstspuren fuer die Regeln (ohne FIT)
+const mk = (vals) => vals.map((hr, i) => ({ t: 1700000000 + i, hr, d: null }));
+const ramp = (n) => Array.from({ length: n }, (_, i) => 120 + Math.round(12 * Math.sin(i / 15)));
+
+const base = ramp(240);
+assert.equal(detect(mk(base), base, {}).length, 0, "ruhiger Verlauf ohne Befund");
+
+// Spitze: zwei Samples weit zu hoch
+const sp = base.slice(); sp[100] = 205; sp[101] = 210;
+let f = detect(mk(sp), sp, {});
+assert.equal(f.length, 1);
+assert.equal(f[0].kind, "spike"); assert.deepEqual([f[0].a, f[0].b], [100, 101]);
+// interpolieren: Werte liegen wieder dazwischen, kein Befund mehr
+let e = applyOps(mk(sp), [{ a: 100, b: 101, mode: "interp" }]);
+assert.ok(e[100] > 100 && e[100] < 140 && e[101] > 100 && e[101] < 140, "interpoliert " + e.slice(99, 103));
+assert.equal(detect(mk(sp), e, {}).length, 0);
+
+// unmoeglicher Wert
+const rg = base.slice(); rg[50] = 250; rg[51] = 255;
+f = detect(mk(rg), rg, {});
+assert.equal(f[0].kind, "range"); assert.deepEqual([f[0].a, f[0].b], [50, 51]); assert.equal(f[0].action, "invalid");
+e = applyOps(mk(rg), [{ a: 50, b: 51, mode: "invalid" }]);
+assert.equal(e[50], null); assert.equal(e[51], null);
+assert.equal(detect(mk(rg), e, {}).length, 0);
+
+// ueber Maximalpuls: laenger anhaltend hoch (keine Spitze, sondern eine Etage)
+const alt = (n, v) => Array.from({ length: n }, (_, i) => v + (i % 2));
+const hi = [...alt(60, 150), ...alt(30, 175), ...alt(60, 150)];
+f = detect(mk(hi), hi, { hrMax: 170 });
+assert.equal(f.length, 1); assert.equal(f[0].kind, "high"); assert.deepEqual([f[0].a, f[0].b], [60, 89]);
+assert.equal(detect(mk(hi), hi, {}).length, 0);
+
+// Stillstand ueber 60 s
+const fl = ramp(200); for (let i = 100; i < 165; i++) fl[i] = fl[100];
+f = detect(mk(fl), fl, {});
+assert.ok(f.some((x) => x.kind === "flat" && x.a <= 100 && x.b >= 164), "Stillstand gefunden");
+
+// Kennzahlen und Zonen
+const s3 = [100, 200, 100, 100];
+const st3 = stats(mk(s3), s3);
+assert.equal(st3.avg, 125); assert.equal(st3.max, 200); assert.equal(st3.n, 4);
+const z = zoneTimes(mk([100, 100, 150, 150, 190, 190]), [100, 100, 150, 150, 190, 190], 1700000000, 1700000006, [120, 160]);
+assert.deepEqual(z, [2, 4]); // obere Grenze 120 -> Zone 0, 160 -> Zone 1 (alles darueber zaehlt zur letzten)
+assert.deepEqual(rangeOf(mk([1, 2, 3, 4, 5]), 1700000001, 1700000003), { a: 1, b: 3 });
+
+const [file, out] = process.argv.slice(2);
+if (!file) { console.log("Regeln getestet (ohne FIT-Datei)."); process.exit(0); }
+
+// ------------------------------------------------ mit einer echten FIT-Datei
+const fit = readFit(fs.readFileSync(file));
+const { recs, t0, t1 } = cleanFromFit(fit);
+assert.equal(recs.length, fit.by.recordMesgs.length);
+const orig = recs.map((r) => r.hr);
+const eff0 = applyOps(recs, []);
+assert.deepEqual(eff0, orig);
+
+const before = stats(recs, orig);
+const S0 = fit.by.sessionMesgs[0];
+console.log("Messpunkte", recs.length, "· Dauer", Math.round(t1 - t0), "s · Puls", before.avg, "/", before.max, "· Sitzung", S0.avgHeartRate, "/", S0.maxHeartRate);
+
+// unveraendert schreiben: alles bleibt wie es war
+let res = buildClean(fit, recs, eff0);
+let back = readFit(writeFit(res.list));
+assert.equal(back.errors.length, 0);
+assert.equal(back.by.recordMesgs.length, recs.length);
+assert.equal(back.by.sessionMesgs[0].avgHeartRate, S0.avgHeartRate);
+assert.equal(back.by.sessionMesgs[0].maxHeartRate, S0.maxHeartRate);
+assert.deepEqual(back.by.recordMesgs.map((r) => r.heartRate ?? null), orig);
+assert.equal(back.by.lapMesgs[0].avgHeartRate, fit.by.lapMesgs[0].avgHeartRate);
+console.log("unveraendert schreiben: ok");
+
+// Auffaelligkeiten im Original
+const f0 = detect(recs, eff0, { hrMax: 0 });
+console.log("Auffaelligkeiten:", f0.map((x) => `${x.kind} @${Math.round(x.t0 - t0)}s (${x.n}x, ${x.min}-${x.max})`).join(" | ") || "keine");
+
+const spike = f0.find((x) => x.kind === "spike");
+if (spike) {
+  const eff1 = applyOps(recs, [{ a: spike.a, b: spike.b, mode: "interp" }]);
+  const after = stats(recs, eff1);
+  assert.ok(after.max <= before.max, "Maximum sinkt oder bleibt");
+  assert.ok(eff1[spike.a] < spike.max, "Spitze ersetzt: " + eff1.slice(spike.a, spike.b + 1));
+  const f1 = detect(recs, eff1, {});
+  assert.ok(!f1.some((x) => x.kind === "spike" && x.a <= spike.b && x.b >= spike.a), "Spitze weg");
+  res = buildClean(fit, recs, eff1);
+  back = readFit(writeFit(res.list));
+  assert.equal(back.errors.length, 0);
+  assert.equal(back.by.recordMesgs.length, recs.length);
+  for (let i = 0; i < recs.length; i++) {
+    if (i >= spike.a && i <= spike.b) assert.equal(back.by.recordMesgs[i].heartRate, eff1[i]);
+    else assert.equal(back.by.recordMesgs[i].heartRate ?? null, orig[i]);
+  }
+  assert.equal(back.by.sessionMesgs[0].avgHeartRate, after.avg);
+  assert.equal(back.by.sessionMesgs[0].maxHeartRate, after.max);
+  console.log("Spitze interpoliert:", spike.min + "-" + spike.max, "->", eff1.slice(spike.a, spike.b + 1).join(","), "· Puls", before.avg + "/" + before.max, "->", after.avg + "/" + after.max, "· im FIT gelesen:", back.by.sessionMesgs[0].avgHeartRate, "/", back.by.sessionMesgs[0].maxHeartRate);
+  if (out) fs.writeFileSync(out, writeFit(res.list));
+}
+
+// 60 Messpunkte um den hoechsten Wert ungueltig setzen
+let mxI = 0; for (let i = 0; i < recs.length; i++) if ((orig[i] ?? -1) > (orig[mxI] ?? -1)) mxI = i;
+const someA = Math.max(0, mxI - 30), someB = Math.min(recs.length - 1, someA + 59);
+const eff2 = applyOps(recs, [{ a: someA, b: someB, mode: "invalid" }]);
+for (let i = someA; i <= someB; i++) assert.equal(eff2[i], null);
+const st2 = stats(recs, eff2);
+assert.equal(st2.n, before.n - orig.slice(someA, someB + 1).filter((v) => v != null).length);
+assert.ok(st2.max <= before.max, "Maximum sinkt oder bleibt");
+res = buildClean(fit, recs, eff2);
+back = readFit(writeFit(res.list));
+assert.equal(back.errors.length, 0);
+assert.equal(back.by.recordMesgs[someA].heartRate, undefined);
+assert.equal(back.by.sessionMesgs[0].avgHeartRate, st2.avg);
+assert.equal(back.by.sessionMesgs[0].maxHeartRate, st2.max);
+assert.ok(back.by.recordMesgs[someA].timestamp instanceof Date, "Zeitstempel bleibt");
+console.log("60 Messpunkte ungueltig:", before.avg + "/" + before.max, "->", st2.avg + "/" + st2.max, "· im FIT gelesen:", back.by.sessionMesgs[0].avgHeartRate, "/", back.by.sessionMesgs[0].maxHeartRate);
+
+// Wert setzen
+const eff3 = applyOps(recs, [{ a: someA, b: someA + 9, mode: "set", value: 150 }]);
+for (let i = someA; i <= someA + 9; i++) assert.equal(eff3[i], 150);
+console.log("Alle Bereinigungs-Tests bestanden.");

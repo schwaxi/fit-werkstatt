@@ -8,7 +8,7 @@
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🔧</text></svg>">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
         integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
-  <link rel="stylesheet" href="css/style.css?v=1a495e0b">
+  <link rel="stylesheet" href="css/style.css?v=3eca2650">
 </head>
 <body>
   <header class="top">
@@ -29,6 +29,7 @@
       <button class="tab" data-tab="swim" role="tab"><span data-i18n="tabSwim"></span></button>
       <button class="tab" data-tab="strength" role="tab"><span data-i18n="tabStrength"></span></button>
       <button class="tab" data-tab="multi" role="tab"><span data-i18n="tabMulti"></span></button>
+      <button class="tab" data-tab="clean" role="tab"><span data-i18n="tabClean"></span></button>
     </nav>
   </header>
 
@@ -106,6 +107,20 @@
       <p id="kraft-error" class="error" hidden></p>
       <div id="kraft-work" hidden></div>
     </section>
+    <section id="tab-clean" class="panel" hidden>
+      <p class="intro" data-i18n="clIntro"></p>
+      <div class="drops one">
+        <label class="drop" id="drop-clean">
+          <input type="file" accept=".fit,.zip" hidden>
+          <span class="drop-dot mine"></span>
+          <strong data-i18n="dropClean"></strong>
+          <small data-i18n="dropSwimHint"></small>
+          <span class="drop-state" data-i18n="choose"></span>
+        </label>
+      </div>
+      <p id="clean-error" class="error" hidden></p>
+      <div id="clean-work" hidden></div>
+    </section>
   </main>
 
   <footer class="wrap foot">
@@ -120,11 +135,13 @@
     {
       "imports": {
         "@garmin/fitsdk": "https://cdn.jsdelivr.net/npm/@garmin/fitsdk@21.223.0/src/index.js",
-        "./js/app.js": "./js/app.js?v=b21258f5",
+        "./js/app.js": "./js/app.js?v=cb080d87",
         "./js/charts.js": "./js/charts.js?v=3aeaef9a",
         "./js/fit-io.js": "./js/fit-io.js?v=4198e120",
         "./js/garmin-link.js": "./js/garmin-link.js?v=5f3b74f9",
-        "./js/i18n.js": "./js/i18n.js?v=be69af03",
+        "./js/i18n.js": "./js/i18n.js?v=89314da6",
+        "./js/modules/clean-edit.js": "./js/modules/clean-edit.js?v=17070bf1",
+        "./js/modules/clean-ui.js": "./js/modules/clean-ui.js?v=e5221aad",
         "./js/modules/multi-edit.js": "./js/modules/multi-edit.js?v=063900bb",
         "./js/modules/multi-ui.js": "./js/modules/multi-ui.js?v=55bb9bf8",
         "./js/modules/run-merge.js": "./js/modules/run-merge.js?v=56d7fe59",
@@ -138,6 +155,6 @@
       }
     }
   </script>
-  <script type="module" src="js/app.js?v=b21258f5"></script>
+  <script type="module" src="js/app.js?v=cb080d87"></script>
 </body>
 </html>

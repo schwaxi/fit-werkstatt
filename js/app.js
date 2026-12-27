@@ -3,6 +3,7 @@ import { initRun } from "./modules/run-ui.js";
 import { initSwim } from "./modules/swim-ui.js";
 import { initStrength } from "./modules/strength-ui.js";
 import { initMulti } from "./modules/multi-ui.js";
+import { initClean } from "./modules/clean-ui.js";
 
 function markLang() {
   document.querySelectorAll("[data-lang]").forEach((b) => b.classList.toggle("active", b.dataset.lang === getLang()));
@@ -24,3 +25,4 @@ initRun();
 initSwim();
 initStrength();
 initMulti();
+initClean();
