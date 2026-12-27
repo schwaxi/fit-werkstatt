@@ -51,6 +51,7 @@ Puls-Aussetzer, eine eingefrorene Anzeige oder falsche Werte? Die Werkstatt zeig
 - **Unmöglicher Wert** (unter 30 oder über 230 bpm)
 - **Spitze**: weicht mehr als 30 bpm vom Median der 10 Messpunkte davor und danach ab (dieselbe Regel wie OpenAthletes „Spitzen entfernen“)
 - **Puls steht still**: derselbe Wert über mindestens eine Minute
+- **Puls-Sprung**: kurzer, schneller Anstieg weit über die Umgebung (Median der 90 s davor/danach), der schnell wieder abfällt – z. B. ein aussetzender Gurt
 - **Über Maximalpuls**: optional deinen Maximalpuls eintragen, alles darüber wird gemeldet
 
 Jeden Vorschlag übernimmst du per Klick, oder du ziehst im Diagramm einen eigenen Bereich (Anfang und Ende lassen sich in Sekundenschritten nachjustieren). Für einen Bereich gibt es: **ungültig setzen** (der Wert fehlt danach – eine Lücke statt eines erfundenen Werts), **interpolieren** oder einen **Wert vorgeben**. Alles lässt sich rückgängig machen (Strg+Z), die Übersicht zeigt vorher/nachher.
@@ -96,6 +97,7 @@ Heart-rate dropouts, a frozen reading or wrong values? The workshop shows the he
 - **Impossible value** (below 30 or above 230 bpm)
 - **Spike**: deviates more than 30 bpm from the median of the 10 samples before and after (the same rule as OpenAthlete's "remove spikes")
 - **Heart rate frozen**: the same value for at least a minute
+- **HR surge**: brief, fast rise far above the surroundings (median of the 90 s before/after) that drops back quickly – e.g. a strap losing contact
 - **Above max heart rate**: enter your max heart rate optionally, anything above is reported
 
 Apply any suggestion with one click, or drag a range of your own in the chart (start and end can be nudged in one-second steps). For a range you can **set invalid** (the value is missing afterwards – a gap instead of an invented value), **interpolate** or **set a value**. Everything can be undone (Ctrl+Z), the overview shows before/after.

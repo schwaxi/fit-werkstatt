@@ -16,6 +16,9 @@ const hms = (s) => {
   return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(x).padStart(2, "0");
 };
 const num = (v) => (v == null ? t("none") : String(v));
+// Maximalpuls einmal eintragen, dann fuer die naechste Datei merken
+const HRMAX_KEY = "fw-clean-hrMax";
+const storedHrMax = () => { try { return Math.max(0, Math.min(240, Math.round(Number(localStorage.getItem(HRMAX_KEY)) || 0))); } catch { return 0; } };
 
 export function initClean() {
   mountLinkRow("drop-clean", "fit");
@@ -41,7 +44,7 @@ async function load(file) {
     const fit = readFit(new Uint8Array(await file.arrayBuffer()));
     const c = cleanFromFit(fit);
     C.fit = fit; C.name = file.name.replace(/\.fit$/i, ""); C.recs = c.recs; C.t0 = c.t0; C.t1 = c.t1;
-    C.ops = []; C.sel = null; C.hrMax = 0; C.setVal = ""; C.drag = null;
+    C.ops = []; C.sel = null; C.hrMax = storedHrMax(); C.setVal = ""; C.drag = null;
     const st = $(".drop-state", $("#drop-clean")); st.removeAttribute("data-i18n");
     st.textContent = "✓ " + file.name; $("#drop-clean").classList.add("done");
     $("#clean-work").hidden = false;
@@ -317,7 +320,11 @@ function render() {
   const val = $("#cl-val");
   if (val) val.oninput = (e) => (C.setVal = e.target.value);
   const mx = $("#cl-max");
-  if (mx) mx.onchange = (e) => { C.hrMax = Math.max(0, Math.min(240, Math.round(Number(e.target.value) || 0))); render(); };
+  if (mx) mx.onchange = (e) => {
+    C.hrMax = Math.max(0, Math.min(240, Math.round(Number(e.target.value) || 0)));
+    try { localStorage.setItem(HRMAX_KEY, String(C.hrMax)); } catch { /* Speicher gesperrt */ }
+    render();
+  };
   $("#cl-new").onchange = (e) => (C.markNew = e.target.checked);
   $("#cl-undo").onclick = undo;
   $("#cl-reset").onclick = reset;

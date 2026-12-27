@@ -14,6 +14,9 @@ export const HR_MIN = 30, HR_MAX = 230;
 export const HR_JUMP = 30, HR_HALF = 10;
 // Stillstand: gleicher Wert ueber mindestens so viele Sekunden
 export const HR_FLAT_S = 60;
+// Puls-Sprung: kurzer, schneller Anstieg weit ueber die Umgebung, der schnell wieder abfaellt
+// (Gurt setzt aus / springt). Basis = Median der 90 s davor und danach ohne die 15 s direkt daneben.
+export const HR_SURGE = { win: 90, gap: 15, trig: 20, band: 10, min: 35, rise: 15, recover: 30, maxDur: 90, minBase: 8 };
 
 /** Liest die Messpunkte einer gelesenen FIT-Datei (readFit). */
 export function cleanFromFit(fit) {
@@ -75,50 +78,94 @@ export function detect(recs, eff, { hrMax = 0 } = {}) {
     out.push(f);
   };
   const ok = (v) => v != null && v >= HR_MIN && v <= HR_MAX;
+  // kein Lauf ueber eine Aufzeichnungsluecke hinweg
+  const close = (a, b) => recs[b].t - recs[a].t <= 30;
 
   // 1. unmoegliche Werte
   for (let i = 0; i < n;) {
     if (eff[i] != null && !ok(eff[i])) {
-      let j = i; while (j + 1 < n && eff[j + 1] != null && !ok(eff[j + 1])) j++;
+      let j = i; while (j + 1 < n && eff[j + 1] != null && !ok(eff[j + 1]) && close(j, j + 1)) j++;
       take({ kind: "range", a: i, b: j, action: "invalid" });
       i = j + 1;
     } else i++;
   }
 
-  // 2. Spitzen: Abweichung vom Median der Nachbarn (je 10 gueltige davor und danach)
+  // 2. Spitzen: Abweichung vom Median der Nachbarn (je 10 gueltige davor und danach),
+  //    Nachbarn innerhalb 60 s; gibt es dort zu wenige (Aufzeichnungsluecke), zaehlen wie
+  //    bei OpenAthlete die 10 gueltigen Nachbarn in der Liste, auch ueber die Luecke hinweg.
   const flagged = new Uint8Array(n);
   for (let i = 0; i < n; i++) {
     if (!ok(eff[i])) continue;
     const nb = [];
-    for (let j = i - 1; j >= 0 && nb.length < HR_HALF; j--) if (ok(eff[j])) nb.push(eff[j]);
-    for (let j = i + 1, k = 0; j < n && k < HR_HALF; j++) if (ok(eff[j])) { nb.push(eff[j]); k++; }
+    for (let j = i - 1; j >= 0 && nb.length < HR_HALF && recs[i].t - recs[j].t <= 60; j--) if (ok(eff[j])) nb.push(eff[j]);
+    for (let j = i + 1, k = 0; j < n && k < HR_HALF && recs[j].t - recs[i].t <= 60; j++) if (ok(eff[j])) { nb.push(eff[j]); k++; }
+    if (nb.length < 4) {
+      nb.length = 0;
+      for (let j = i - 1; j >= 0 && nb.length < HR_HALF; j--) if (ok(eff[j])) nb.push(eff[j]);
+      for (let j = i + 1, k = 0; j < n && k < HR_HALF; j++) if (ok(eff[j])) { nb.push(eff[j]); k++; }
+    }
     if (nb.length < 4) continue;
     if (Math.abs(eff[i] - median(nb)) > HR_JUMP) flagged[i] = 1;
   }
   for (let i = 0; i < n;) {
     if (flagged[i]) {
-      let j = i; while (j + 1 < n && flagged[j + 1]) j++;
+      let j = i; while (j + 1 < n && flagged[j + 1] && close(j, j + 1)) j++;
       take({ kind: "spike", a: i, b: j, action: "interp" });
       i = j + 1;
     } else i++;
   }
 
-  // 3. ueber Maximalpuls (nur wenn einer gesetzt ist)
+  // 3. Puls-Sprung: kurzer, schneller Anstieg weit ueber die Umgebung, schnell wieder unten
+  const baseAt = (i) => {
+    const t = recs[i].t, vals = [];
+    for (let j = i - 1; j >= 0 && t - recs[j].t <= HR_SURGE.win; j--) if (t - recs[j].t >= HR_SURGE.gap && ok(eff[j])) vals.push(eff[j]);
+    for (let j = i + 1; j < n && recs[j].t - t <= HR_SURGE.win; j++) if (recs[j].t - t >= HR_SURGE.gap && ok(eff[j])) vals.push(eff[j]);
+    return vals.length >= HR_SURGE.minBase ? median(vals) : null;
+  };
+  const seen = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    const v = eff[i];
+    if (!ok(v) || seen[i]) continue;
+    const b = baseAt(i);
+    if (b == null || v < b + HR_SURGE.trig) continue;
+    let a = i, j = i;
+    while (a - 1 >= 0 && !seen[a - 1] && ok(eff[a - 1]) && eff[a - 1] >= b + HR_SURGE.trig) a--;
+    while (j + 1 < n && ok(eff[j + 1]) && eff[j + 1] >= b + HR_SURGE.trig) j++;
+    let peak = -Infinity, pi = a;
+    for (let k = a; k <= j; k++) if (eff[k] > peak) { peak = eff[k]; pi = k; }
+    // Schultern: alles ueber Basis + band gehoert zur Kurve
+    let sa = a, sb = j;
+    while (sa - 1 >= 0 && ok(eff[sa - 1]) && eff[sa - 1] > b + HR_SURGE.band) sa--;
+    while (sb + 1 < n && ok(eff[sb + 1]) && eff[sb + 1] > b + HR_SURGE.band) sb++;
+    let s = pi;
+    while (s - 1 >= sa && eff[s - 1] > b + HR_SURGE.band) s--;
+    const rise = recs[pi].t - recs[s].t;
+    let rec = null;
+    for (let k = sb + 1; k < n && recs[k].t - recs[sb].t <= HR_SURGE.recover; k++)
+      if (eff[k] != null && eff[k] <= b + HR_SURGE.band) { rec = recs[k].t - recs[sb].t; break; }
+    const dur = recs[sb].t - recs[sa].t;
+    if (peak - b >= HR_SURGE.min && rise <= HR_SURGE.rise && dur <= HR_SURGE.maxDur && rec != null)
+      take({ kind: "surge", a: sa, b: sb, action: "invalid" });
+    for (let k = a; k <= j; k++) seen[k] = 1;
+    i = j;
+  }
+
+  // 4. ueber Maximalpuls (nur wenn einer gesetzt ist)
   if (hrMax > 0) {
     for (let i = 0; i < n;) {
       if (eff[i] != null && eff[i] > hrMax) {
-        let j = i; while (j + 1 < n && eff[j + 1] != null && eff[j + 1] > hrMax) j++;
+        let j = i; while (j + 1 < n && eff[j + 1] != null && eff[j + 1] > hrMax && close(j, j + 1)) j++;
         take({ kind: "high", a: i, b: j, action: "invalid" });
         i = j + 1;
       } else i++;
     }
   }
 
-  // 4. Stillstand: derselbe Wert ueber laengere Zeit
+  // 5. Stillstand: derselbe Wert ueber laengere Zeit
   for (let i = 0; i < n;) {
     const v = eff[i];
     if (v == null) { i++; continue; }
-    let j = i; while (j + 1 < n && eff[j + 1] === v) j++;
+    let j = i; while (j + 1 < n && eff[j + 1] === v && close(j, j + 1)) j++;
     if (recs[j].t - recs[i].t >= HR_FLAT_S) take({ kind: "flat", a: i, b: j, action: "invalid" });
     i = j + 1;
   }
