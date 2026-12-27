@@ -54,6 +54,12 @@ assert.equal(detect(mk(sp2), e4, {}).length, 0);
 // langsamer Anstieg / kleine Welle ist kein Sprung
 const slow = [...alt(120, 140), 145, 150, 155, 160, 164, 168, 170, 170, 170, 168, 164, 158, 152, 148, ...alt(120, 140)];
 assert.equal(detect(mk(slow), slow, {}).length, 0);
+// lange Stufe: steiler Anstieg von niedrigem Niveau auf weit ueberhoehte Werte, laenger oben
+// (Gurt springt z. B. von 70 auf 230 und bleibt dort)
+const hiVals = Array.from({ length: 90 }, (_, k) => 218 + (k % 3));
+const longS = [...alt(180, 70), 75, 82, 90, 100, 110, 122, 135, 148, 160, 172, 185, 198, 210, 220, 228, 230, ...hiVals, 225, 216, 206, 196, 186, 176, 166, 156, 148, 140, 132, 124, 116, 108, 100, 92, 84, 78, 74, 71, ...alt(180, 70)];
+f = detect(mk(longS), longS, {});
+assert.ok(f.some((x) => x.kind === "surge" && x.max >= 230), "langer Puls-Sprung: " + JSON.stringify(f.map((x) => [x.kind, x.a, x.b, x.max])));
 
 // Kennzahlen und Zonen
 const s3 = [100, 200, 100, 100];

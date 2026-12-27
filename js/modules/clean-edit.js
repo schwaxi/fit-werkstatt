@@ -16,7 +16,12 @@ export const HR_JUMP = 30, HR_HALF = 10;
 export const HR_FLAT_S = 60;
 // Puls-Sprung: kurzer, schneller Anstieg weit ueber die Umgebung, der schnell wieder abfaellt
 // (Gurt setzt aus / springt). Basis = Median der 90 s davor und danach ohne die 15 s direkt daneben.
-export const HR_SURGE = { win: 90, gap: 15, trig: 20, band: 10, min: 35, rise: 15, recover: 30, maxDur: 90, minBase: 8 };
+// Lang: anhaltend hoch, aber nur wenn der Anstieg extrem steil ist (>= longRate bpm/s) und
+// die Spitze weit ueber der Basis liegt (z. B. Sprung auf 230 bpm fuer zwei Minuten).
+export const HR_SURGE = {
+  win: 90, gap: 15, trig: 20, band: 10, min: 35, rise: 15, recover: 30, maxDur: 90, minBase: 8,
+  longMin: 70, longRise: 60, longRate: 3, longDur: 600, longRecover: 60,
+};
 
 /** Liest die Messpunkte einer gelesenen FIT-Datei (readFit). */
 export function cleanFromFit(fit) {
@@ -129,23 +134,25 @@ export function detect(recs, eff, { hrMax = 0 } = {}) {
     const b = baseAt(i);
     if (b == null || v < b + HR_SURGE.trig) continue;
     let a = i, j = i;
-    while (a - 1 >= 0 && !seen[a - 1] && ok(eff[a - 1]) && eff[a - 1] >= b + HR_SURGE.trig) a--;
-    while (j + 1 < n && ok(eff[j + 1]) && eff[j + 1] >= b + HR_SURGE.trig) j++;
+    while (a - 1 >= 0 && !seen[a - 1] && ok(eff[a - 1]) && eff[a - 1] >= b + HR_SURGE.trig && close(a - 1, a)) a--;
+    while (j + 1 < n && ok(eff[j + 1]) && eff[j + 1] >= b + HR_SURGE.trig && close(j, j + 1)) j++;
     let peak = -Infinity, pi = a;
     for (let k = a; k <= j; k++) if (eff[k] > peak) { peak = eff[k]; pi = k; }
     // Schultern: alles ueber Basis + band gehoert zur Kurve
     let sa = a, sb = j;
-    while (sa - 1 >= 0 && ok(eff[sa - 1]) && eff[sa - 1] > b + HR_SURGE.band) sa--;
-    while (sb + 1 < n && ok(eff[sb + 1]) && eff[sb + 1] > b + HR_SURGE.band) sb++;
+    while (sa - 1 >= 0 && ok(eff[sa - 1]) && eff[sa - 1] > b + HR_SURGE.band && close(sa - 1, sa)) sa--;
+    while (sb + 1 < n && ok(eff[sb + 1]) && eff[sb + 1] > b + HR_SURGE.band && close(sb, sb + 1)) sb++;
     let s = pi;
     while (s - 1 >= sa && eff[s - 1] > b + HR_SURGE.band) s--;
     const rise = recs[pi].t - recs[s].t;
     let rec = null;
-    for (let k = sb + 1; k < n && recs[k].t - recs[sb].t <= HR_SURGE.recover; k++)
+    for (let k = sb + 1; k < n && recs[k].t - recs[sb].t <= HR_SURGE.longRecover; k++)
       if (eff[k] != null && eff[k] <= b + HR_SURGE.band) { rec = recs[k].t - recs[sb].t; break; }
     const dur = recs[sb].t - recs[sa].t;
-    if (peak - b >= HR_SURGE.min && rise <= HR_SURGE.rise && dur <= HR_SURGE.maxDur && rec != null)
-      take({ kind: "surge", a: sa, b: sb, action: "invalid" });
+    const amp = peak - b, rate = rise > 0 ? amp / rise : Infinity;
+    const shortOk = amp >= HR_SURGE.min && rise <= HR_SURGE.rise && dur <= HR_SURGE.maxDur && rec != null && rec <= HR_SURGE.recover;
+    const longOk = amp >= HR_SURGE.longMin && rise <= HR_SURGE.longRise && rate >= HR_SURGE.longRate && dur <= HR_SURGE.longDur && rec != null;
+    if (shortOk || longOk) take({ kind: "surge", a: sa, b: sb, action: "invalid" });
     for (let k = a; k <= j; k++) seen[k] = 1;
     i = j;
   }

@@ -5,7 +5,7 @@ import { t, getLang, onLang } from "../i18n.js";
 import { readFit, writeFit } from "../fit-io.js";
 import { cleanFromFit, applyOps, detect, stats, rangeOf, buildClean } from "./clean-edit.js";
 
-const C = { fit: null, name: "", recs: null, t0: 0, t1: 0, ops: [], sel: null, hrMax: 0, markNew: true, setVal: "", drag: null };
+const C = { fit: null, name: "", recs: null, t0: 0, t1: 0, ops: [], sel: null, hrMax: 0, markNew: true, setVal: "", drag: null, view: null, dragView: false };
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const loc = () => (getLang() === "de" ? "de-AT" : "en-GB");
@@ -19,6 +19,8 @@ const num = (v) => (v == null ? t("none") : String(v));
 // Maximalpuls einmal eintragen, dann fuer die naechste Datei merken
 const HRMAX_KEY = "fw-clean-hrMax";
 const storedHrMax = () => { try { return Math.max(0, Math.min(240, Math.round(Number(localStorage.getItem(HRMAX_KEY)) || 0))); } catch { return 0; } };
+// Auffaelligkeiten haengen nur an Werten/Korrekturen/Maximalpuls, nicht am Ausschnitt oder der Auswahl
+let findCache = null;
 
 export function initClean() {
   mountLinkRow("drop-clean", "fit");
@@ -44,7 +46,8 @@ async function load(file) {
     const fit = readFit(new Uint8Array(await file.arrayBuffer()));
     const c = cleanFromFit(fit);
     C.fit = fit; C.name = file.name.replace(/\.fit$/i, ""); C.recs = c.recs; C.t0 = c.t0; C.t1 = c.t1;
-    C.ops = []; C.sel = null; C.hrMax = storedHrMax(); C.setVal = ""; C.drag = null;
+    C.ops = []; C.sel = null; C.hrMax = storedHrMax(); C.setVal = ""; C.drag = null; C.view = null; C.dragView = false;
+    findCache = null;
     const st = $(".drop-state", $("#drop-clean")); st.removeAttribute("data-i18n");
     st.textContent = "✓ " + file.name; $("#drop-clean").classList.add("done");
     $("#clean-work").hidden = false;
@@ -85,14 +88,82 @@ function nudge(which, dt) {
   render();
 }
 
+// ---------------------------------------------------------------- Ausschnitt (Zoom)
+
+/** Ausschnitt setzen (a..b in Sekunden); zu nah am Ganzen = wieder alles zeigen. */
+function setView(a, b) {
+  const full = C.t1 - C.t0 || 1;
+  const minSpan = Math.min(full, 20);
+  const s = Math.max(minSpan, Math.min(full, b - a));
+  if (s >= full * 0.999) { C.view = null; return render(); }
+  const na = Math.max(C.t0, Math.min(C.t1 - s, a));
+  C.view = { a: na, b: na + s };
+  render();
+}
+
+/** Um t herum zoomen: factor < 1 hinein, > 1 hinaus. */
+function zoomAt(t, factor) {
+  const [a, b] = viewRange();
+  const full = C.t1 - C.t0 || 1;
+  const span = b - a;
+  const minSpan = Math.min(full, 20);
+  const ns = Math.max(minSpan, Math.min(full, span * factor));
+  if (ns >= full * 0.999) { C.view = null; return render(); }
+  const f = (t - a) / span;
+  const na = Math.max(C.t0, Math.min(C.t1 - ns, t - f * ns));
+  C.view = { a: na, b: na + ns };
+  render();
+}
+
+function zoomAction(z) {
+  if (z === "all") { C.view = null; return render(); }
+  if (z === "sel") {
+    if (!C.sel) return;
+    const pad = Math.max(5, (C.sel.b - C.sel.a) * 0.1);
+    return setView(C.sel.a - pad, C.sel.b + pad);
+  }
+  const [a, b] = viewRange();
+  zoomAt((a + b) / 2, z === "in" ? 1 / 1.7 : 1.7);
+}
+
+// Verschieben mit der Uebersichts-Leiste (gedrosselt, damit das Neuzeichnen mitkommt)
+let panTimer = null;
+function panTo(t) {
+  if (!C.view) return;
+  const span = C.view.b - C.view.a;
+  const mid = Math.max(C.t0 + span / 2, Math.min(C.t1 - span / 2, t));
+  const na = mid - span / 2;
+  if (Math.abs(na - C.view.a) < 1e-6) return;
+  C.view = { a: na, b: na + span };
+  if (panTimer) return;
+  panTimer = setTimeout(() => { panTimer = null; render(); }, 40);
+}
+
 // ---------------------------------------------------------------- Diagramm
 
 const W = 1000, H = 240, X0 = 56, X1 = W - 8, Y0 = 8, Y1 = H - 24;
+const viewRange = () => (C.view ? [C.view.a, C.view.b] : [C.t0, C.t1]);
+const viewSpan = () => { const [a, b] = viewRange(); return b - a || 1; };
+const xOf = (t) => X0 + ((t - viewRange()[0]) / viewSpan()) * (X1 - X0);
 
 function chartSvg(recs, eff, findings, sel) {
-  const t0 = C.t0, t1 = C.t1, span = t1 - t0 || 1;
-  const X = (t) => X0 + ((t - t0) / span) * (X1 - X0);
-  const vals = [...eff, ...recs.map((r) => r.hr)].filter((v) => v != null);
+  const [vt0, vt1] = viewRange(), span = viewSpan();
+  const X = (t) => X0 + ((t - vt0) / span) * (X1 - X0);
+  // sichtbare Messpunkte, mit je einem Nachbarn fuer den Linienanschluss am Rand
+  let ia = 0, ib = recs.length - 1;
+  if (C.view) {
+    let a = recs.findIndex((r) => r.t >= vt0);
+    if (a < 0) a = recs.length - 1;
+    let b = a;
+    for (let i = recs.length - 1; i >= 0; i--) if (recs[i].t <= vt1) { b = i; break; }
+    ia = Math.max(0, a - 1); ib = Math.min(recs.length - 1, b + 1);
+  }
+  const vals = [];
+  for (let i = ia; i <= ib; i++) {
+    if (eff[i] != null) vals.push(eff[i]);
+    if (recs[i].hr != null) vals.push(recs[i].hr);
+  }
+  if (!vals.length) for (let i = 0; i < recs.length; i++) { if (eff[i] != null) vals.push(eff[i]); if (recs[i].hr != null) vals.push(recs[i].hr); }
   let lo = 40, hi = 200;
   if (vals.length) {
     lo = Math.min(...vals); hi = Math.max(...vals);
@@ -102,10 +173,11 @@ function chartSvg(recs, eff, findings, sel) {
     if (hi - lo < 20) hi = lo + 20;
   }
   const Y = (v) => Y1 - ((Math.min(hi, Math.max(lo, v)) - lo) / (hi - lo)) * (Y1 - Y0);
-  let svg = `<svg id="cl-svg" viewBox="0 0 ${W} ${H}" class="mu-svg cl-svg" role="img">`;
+  let svg = `<svg id="cl-svg" viewBox="0 0 ${W} ${H}" class="mu-svg cl-svg" role="img">` +
+    `<defs><clipPath id="cl-clip"><rect x="${X0}" y="${Y0}" width="${X1 - X0}" height="${Y1 - Y0}"/></clipPath></defs>`;
   // Zeit- und Wertgitter
-  const step = span > 7200 ? 1800 : span > 3600 ? 900 : span > 1200 ? 300 : span > 300 ? 60 : span > 120 ? 30 : 10;
-  for (let tt = Math.ceil(t0 / step) * step; tt <= t1; tt += step) {
+  const step = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600].find((s) => span / s <= 8) ?? 3600;
+  for (let tt = Math.ceil(vt0 / step) * step; tt <= vt1; tt += step) {
     svg += `<line x1="${X(tt).toFixed(1)}" x2="${X(tt).toFixed(1)}" y1="${Y0}" y2="${Y1}" stroke="#ece9e3"/>` +
       `<text x="${X(tt).toFixed(1)}" y="${H - 6}" font-size="11" fill="#646b73" text-anchor="middle">${new Date(tt * 1000).toLocaleTimeString(loc(), { hour: "2-digit", minute: "2-digit", ...(step < 60 ? { second: "2-digit" } : {}) })}</text>`;
   }
@@ -114,6 +186,7 @@ function chartSvg(recs, eff, findings, sel) {
     svg += `<line x1="${X0}" x2="${X1}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" stroke="#ece9e3"/>` +
       `<text x="${X0 - 6}" y="${(Y(v) + 4).toFixed(1)}" font-size="11" fill="#646b73" text-anchor="end">${v}</text>`;
   }
+  svg += `<g clip-path="url(#cl-clip)">`;
   // Auffaelligkeiten und Auswahl
   for (const f of findings) {
     const a = X(f.t0), b = X(f.t1), w = Math.max(8, b - a), mid = (a + b) / 2;
@@ -132,7 +205,7 @@ function chartSvg(recs, eff, findings, sel) {
   // Linien: aufgezeichnet (gestrichelt) und wirksam (durchgezogen)
   const path = (get) => {
     let d = "", prev = null;
-    for (let i = 0; i < recs.length; i++) {
+    for (let i = ia; i <= ib; i++) {
       const v = get(i);
       if (v == null) { prev = null; continue; }
       const tt = recs[i].t;
@@ -144,10 +217,39 @@ function chartSvg(recs, eff, findings, sel) {
   const dOrig = path((i) => recs[i].hr), dEff = path((i) => eff[i]);
   if (dOrig) svg += `<path d="${dOrig}" fill="none" stroke="#c0392b" stroke-width="1.1" stroke-dasharray="3 3" opacity=".55" stroke-linejoin="round"/>`;
   if (dEff) svg += `<path d="${dEff}" fill="none" stroke="#1f6fd1" stroke-width="1.8" stroke-linejoin="round"/>`;
+  svg += `</g>`;
   // Ziehen mit der Maus
   svg += `<rect id="cl-drag" x="${X0}" y="${Y0}" width="0" height="${Y1 - Y0}" fill="#1f6fd1" opacity=".28" visibility="hidden" pointer-events="none"/>` +
     `<text id="cl-draglab" x="${X0}" y="${Y0 + 12}" font-size="12" font-weight="600" fill="#1f6fd1" pointer-events="none"></text>`;
   return svg + "</svg>";
+}
+
+/** Kleine Uebersicht des ganzen Verlaufs mit dem sichtbaren Ausschnitt; Klick/Ziehen verschiebt ihn. */
+function overviewSvg(recs, eff) {
+  const H0 = 46, oy0 = 5, oy1 = H0 - 5;
+  const full = C.t1 - C.t0 || 1;
+  const X = (t) => X0 + ((t - C.t0) / full) * (X1 - X0);
+  const [va, vb] = viewRange();
+  const vals = eff.filter((v) => v != null);
+  let lo = 40, hi = 200;
+  if (vals.length) { lo = Math.min(...vals); hi = Math.max(...vals); }
+  if (hi - lo < 10) hi = lo + 10;
+  const Y = (v) => oy1 - ((Math.min(hi, Math.max(lo, v)) - lo) / (hi - lo)) * (oy1 - oy0);
+  const stepN = Math.max(1, Math.ceil(recs.length / 600));
+  let d = "", prev = null;
+  for (let i = 0; i < recs.length; i += stepN) {
+    const v = eff[i];
+    if (v == null) { prev = null; continue; }
+    const tt = recs[i].t;
+    d += (prev == null || tt - prev > Math.max(30, stepN * 4) ? "M" : "L") + X(tt).toFixed(1) + " " + Y(v).toFixed(1);
+    prev = tt;
+  }
+  const va2 = X(va), vb2 = X(vb);
+  return `<svg id="cl-over" viewBox="0 0 ${W} ${H0}" class="cl-over" role="img" aria-label="${esc(t("clZoomAll"))}">` +
+    `<rect x="${X0}" y="${oy0}" width="${X1 - X0}" height="${oy1 - oy0}" fill="#f4f2ee" rx="3"/>` +
+    `<path d="${d}" fill="none" stroke="#9bb1cc" stroke-width="1" stroke-linejoin="round"/>` +
+    `<rect x="${va2.toFixed(1)}" y="${oy0}" width="${Math.max(2, vb2 - va2).toFixed(1)}" height="${oy1 - oy0}" fill="#1f6fd1" fill-opacity=".14" stroke="#1f6fd1" stroke-width="1"/>` +
+    `</svg>`;
 }
 
 function bindChart() {
@@ -156,8 +258,12 @@ function bindChart() {
   const tx = (clientX) => {
     const r = svg.getBoundingClientRect();
     const px = ((clientX - r.left) / r.width) * W;
-    return C.t0 + ((Math.min(X1, Math.max(X0, px)) - X0) / (X1 - X0)) * (C.t1 - C.t0);
+    const [vt0] = viewRange();
+    return vt0 + ((Math.min(X1, Math.max(X0, px)) - X0) / (X1 - X0)) * viewSpan();
   };
+  // Mausrad zoomt um den Mauszeiger, Doppelklick zeigt wieder alles (bzw. zoomt hinein)
+  svg.addEventListener("wheel", (e) => { e.preventDefault(); zoomAt(tx(e.clientX), e.deltaY < 0 ? 1 / 1.35 : 1.35); }, { passive: false });
+  svg.addEventListener("dblclick", (e) => { e.preventDefault(); if (C.view) { C.view = null; render(); } else zoomAt(tx(e.clientX), 0.5); });
   svg.addEventListener("pointerdown", (e) => {
     if (e.button != null && e.button !== 0) return;
     e.preventDefault();
@@ -168,9 +274,8 @@ function bindChart() {
     if (!C.drag) return;
     const a = Math.min(C.drag.t0, tx(e.clientX)), b = Math.max(C.drag.t0, tx(e.clientX));
     const rect = $("#cl-drag"), lab = $("#cl-draglab");
-    const X = (t) => X0 + ((t - C.t0) / ((C.t1 - C.t0) || 1)) * (X1 - X0);
-    if (rect) { rect.setAttribute("x", X(a).toFixed(1)); rect.setAttribute("width", Math.max(0.5, X(b) - X(a)).toFixed(1)); rect.setAttribute("visibility", "visible"); }
-    if (lab) { lab.textContent = `${clock(a)} – ${clock(b)}`; lab.setAttribute("x", Math.min(X1 - 170, X(a) + 4).toFixed(1)); }
+    if (rect) { rect.setAttribute("x", xOf(a).toFixed(1)); rect.setAttribute("width", Math.max(0.5, xOf(b) - xOf(a)).toFixed(1)); rect.setAttribute("visibility", "visible"); }
+    if (lab) { lab.textContent = `${clock(a)} – ${clock(b)}`; lab.setAttribute("x", Math.min(X1 - 170, xOf(a) + 4).toFixed(1)); }
   });
   svg.addEventListener("pointerup", (e) => {
     if (!C.drag) return;
@@ -181,14 +286,41 @@ function bindChart() {
     render();
   });
   svg.addEventListener("pointercancel", () => { if (C.drag) { C.drag = null; render(); } });
+  // Uebersichts-Leiste: Klick oder Ziehen verschiebt den Ausschnitt
+  const ov = $("#cl-over");
+  if (ov) {
+    const txo = (clientX) => {
+      const r = ov.getBoundingClientRect();
+      const f = Math.min(1, Math.max(0, (clientX - r.left) / r.width));
+      return C.t0 + f * (C.t1 - C.t0);
+    };
+    const pan = (e) => { if (C.view) panTo(txo(e.clientX)); };
+    ov.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      C.dragView = true;
+      try { ov.setPointerCapture?.(e.pointerId); } catch { /* egal */ }
+      pan(e);
+    });
+    ov.addEventListener("pointermove", (e) => { if (C.dragView && e.buttons) pan(e); else if (C.dragView) C.dragView = false; });
+    ov.addEventListener("pointerup", () => { if (C.dragView) { C.dragView = false; render(); } });
+    ov.addEventListener("pointercancel", () => { C.dragView = false; });
+  }
 }
 
 // ---------------------------------------------------------------- Darstellung
 
+function findingsFor(recs, eff) {
+  const key = `${C.hrMax}|` + C.ops.map((o) => `${o.a}:${o.b}:${o.mode}:${o.value ?? ""}`).join(",");
+  if (findCache && findCache.key === key && findCache.recs === recs) return findCache.list;
+  const list = detect(recs, eff, { hrMax: C.hrMax });
+  findCache = { key, recs, list };
+  return list;
+}
+
 function render() {
   const recs = C.recs;
   const eff = applyOps(recs, C.ops);
-  const findings = detect(recs, eff, { hrMax: C.hrMax });
+  const findings = findingsFor(recs, eff);
   const before = stats(recs, recs.map((r) => r.hr));
   const after = stats(recs, eff);
   const s0 = C.fit.by.sessionMesgs?.[0] ?? {};
@@ -248,7 +380,14 @@ function render() {
             <span><i style="background:#c0392b;opacity:.55"></i>${esc(t("clOrig"))}</span>
             <span><i style="background:#e8741a;opacity:.4"></i>${esc(t("clFindingLegend"))}</span>
           </div>
-          <div class="cl-chart">${chartSvg(recs, eff, findings, C.sel)}</div>
+          <div class="cl-chart">${chartSvg(recs, eff, findings, C.sel)}${overviewSvg(recs, eff)}</div>
+          <div class="cl-zoom">
+            <button class="btn2" data-zoom="out" title="${esc(t("clZoomOutT"))}">−</button>
+            <button class="btn2" data-zoom="in" title="${esc(t("clZoomInT"))}">+</button>
+            <button class="btn2" data-zoom="all" ${C.view ? "" : "disabled"}>${esc(t("clZoomAll"))}</button>
+            <button class="btn2" data-zoom="sel" ${sr ? "" : "disabled"}>${esc(t("clZoomSel"))}</button>
+            <span class="cl-zoominfo">${C.view ? `${clock(C.view.a)}–${clock(C.view.b)} · ${hms(C.view.b - C.view.a)}` : esc(t("clZoomFull"))}</span>
+          </div>
           <p class="hint">${esc(t("clHint"))}</p>
         </div>
         <div class="card">
@@ -306,8 +445,12 @@ function render() {
   document.querySelectorAll("#clean-work [data-select]").forEach((b) => (b.onclick = () => {
     const f = findings[Number(b.dataset.select)];
     C.sel = { a: f.t0, b: f.t1 };
-    render();
+    // liegt die Stelle ausserhalb des Ausschnitts, gleich hineinzoomen
+    if (!C.view || (C.view.a <= f.t0 && C.view.b >= f.t1)) { render(); return; }
+    const pad = Math.max(10, (f.t1 - f.t0) * 1.5);
+    setView(f.t0 - pad, f.t1 + pad);
   }));
+  document.querySelectorAll("#clean-work [data-zoom]").forEach((b) => (b.onclick = () => zoomAction(b.dataset.zoom)));
   document.querySelectorAll("#clean-work [data-a]").forEach((b) => (b.onclick = () => doAction(b.dataset.a)));
   document.querySelectorAll("#clean-work [data-nudge]").forEach((b) => (b.onclick = () => {
     const [w, d] = b.dataset.nudge.split(":");

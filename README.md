@@ -51,10 +51,12 @@ Puls-Aussetzer, eine eingefrorene Anzeige oder falsche Werte? Die Werkstatt zeig
 - **Unmöglicher Wert** (unter 30 oder über 230 bpm)
 - **Spitze**: weicht mehr als 30 bpm vom Median der 10 Messpunkte davor und danach ab (dieselbe Regel wie OpenAthletes „Spitzen entfernen“)
 - **Puls steht still**: derselbe Wert über mindestens eine Minute
-- **Puls-Sprung**: kurzer, schneller Anstieg weit über die Umgebung (Median der 90 s davor/danach), der schnell wieder abfällt – z. B. ein aussetzender Gurt
+- **Puls-Sprung**: kurzer, schneller Anstieg weit über die Umgebung (Median der 90 s davor/danach), der schnell wieder abfällt – z. B. ein aussetzender Gurt. Auch ein anhaltend steiler Sprung (≥ 3 bpm/s, ≥ 70 bpm über der Umgebung, z. B. 230 bpm für zwei Minuten) zählt dazu.
 - **Über Maximalpuls**: optional deinen Maximalpuls eintragen, alles darüber wird gemeldet
 
 Jeden Vorschlag übernimmst du per Klick, oder du ziehst im Diagramm einen eigenen Bereich (Anfang und Ende lassen sich in Sekundenschritten nachjustieren). Für einen Bereich gibt es: **ungültig setzen** (der Wert fehlt danach – eine Lücke statt eines erfundenen Werts), **interpolieren** oder einen **Wert vorgeben**. Alles lässt sich rückgängig machen (Strg+Z), die Übersicht zeigt vorher/nachher.
+
+Für lange Aktivitäten lässt sich das Diagramm zoomen, ohne dabei etwas auszuwählen: Mausrad, die Knöpfe − / + und die Übersichts-Leiste unter dem Diagramm (Klick oder Ziehen verschiebt den Ausschnitt), Doppelklick zeigt wieder alles. „Auf Auswahl zoomen" vergrößert einen markierten Bereich.
 
 Ergebnis ist eine neue FIT-Datei: geänderte Messpunkte, neu berechneter Ø- und Maximalpuls von Runden und Sitzung, Pulszonen neu (wenn die Datei welche hat). Kalorien bleiben wie aufgezeichnet.
 
@@ -97,10 +99,12 @@ Heart-rate dropouts, a frozen reading or wrong values? The workshop shows the he
 - **Impossible value** (below 30 or above 230 bpm)
 - **Spike**: deviates more than 30 bpm from the median of the 10 samples before and after (the same rule as OpenAthlete's "remove spikes")
 - **Heart rate frozen**: the same value for at least a minute
-- **HR surge**: brief, fast rise far above the surroundings (median of the 90 s before/after) that drops back quickly – e.g. a strap losing contact
+- **HR surge**: brief, fast rise far above the surroundings (median of the 90 s before/after) that drops back quickly – e.g. a strap losing contact. A sustained steep jump (≥ 3 bpm/s, ≥ 70 bpm above the surroundings, e.g. 230 bpm for two minutes) counts as well.
 - **Above max heart rate**: enter your max heart rate optionally, anything above is reported
 
 Apply any suggestion with one click, or drag a range of your own in the chart (start and end can be nudged in one-second steps). For a range you can **set invalid** (the value is missing afterwards – a gap instead of an invented value), **interpolate** or **set a value**. Everything can be undone (Ctrl+Z), the overview shows before/after.
+
+For long activities the chart can be zoomed without selecting anything: mouse wheel, the − / + buttons and the overview bar below the chart (click or drag to move the window), double-click shows everything again. "Zoom to selection" enlarges a marked range.
 
 The result is a new FIT file: changed samples, recalculated avg and max heart rate of laps and session, heart-rate zones recalculated (if the file has them). Calories stay as recorded.
 

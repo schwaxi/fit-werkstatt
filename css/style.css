@@ -211,6 +211,9 @@ ol.howto { padding-left: 20px; line-height: 1.6; font-size: .92rem; }
 .cl-main { display: grid; gap: 16px; }
 .cl-main > * { min-width: 0; }
 .cl-svg { touch-action: none; cursor: crosshair; user-select: none; }
+.cl-over { width: 100%; height: auto; display: block; margin-top: 6px; cursor: pointer; touch-action: none; }
+.cl-zoom { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 6px; font-size: .84rem; }
+.cl-zoominfo { color: var(--muted); margin-left: 4px; font-variant-numeric: tabular-nums; }
 .cl-find { padding: 8px 12px; }
 .cl-find .seg-head { gap: 6px 12px; }
 .cl-find .vals { font-variant-numeric: tabular-nums; color: var(--ink); font-size: .86rem; }
