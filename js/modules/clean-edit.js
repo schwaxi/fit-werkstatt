@@ -32,9 +32,18 @@ export function cleanFromFit(fit) {
   if (fi < 0) throw new Error("no-time");
   for (let i = fi - 1; i >= 0; i--) ts[i] = ts[i + 1] - 1;
   for (let i = fi + 1; i < ts.length; i++) if (ts[i] == null) ts[i] = ts[i - 1] + 1;
-  const recs = R.map((r, i) => ({ t: ts[i], hr: r.heartRate > 0 ? r.heartRate : null, d: r.distance ?? null, pow: Number.isFinite(r.power) ? r.power : null, cad: Number.isFinite(r.cadence) ? r.cadence : null, alt: Number.isFinite(r.enhancedAltitude) ? r.enhancedAltitude : Number.isFinite(r.altitude) ? r.altitude : null, spd: Number.isFinite(r.enhancedSpeed) ? Math.round(r.enhancedSpeed * 36) / 10 : Number.isFinite(r.speed) ? Math.round(r.speed * 36) / 10 : null }));
+  const recs = R.map((r, i) => ({ t: ts[i], hr: r.heartRate > 0 ? r.heartRate : null, d: r.distance ?? null, pow: Number.isFinite(r.power) ? r.power : null, cad: Number.isFinite(r.cadence) ? r.cadence : null, alt: Number.isFinite(r.enhancedAltitude) ? r.enhancedAltitude : Number.isFinite(r.altitude) ? r.altitude : null, spd: Number.isFinite(r.enhancedSpeed) ? Math.round(r.enhancedSpeed * 36) / 10 : Number.isFinite(r.speed) ? Math.round(r.speed * 36) / 10 : null, lat: r.positionLat != null ? r.positionLat * SC : null, lon: r.positionLong != null ? r.positionLong * SC : null }));
   return { recs, t0: recs[0].t, t1: recs.at(-1).t };
 }
+
+// Abstand zweier GPS-Punkte in Metern (Haversine, wie in track.js)
+const SC = 180 / 2 ** 31; // Semicircles -> Grad
+const havM = (la1, lo1, la2, lo2) => {
+  const R = 6371008.8, r = Math.PI / 180;
+  const dLa = (la2 - la1) * r, dLo = (lo2 - lo1) * r;
+  const a = Math.sin(dLa / 2) ** 2 + Math.cos(la1 * r) * Math.cos(la2 * r) * Math.sin(dLo / 2) ** 2;
+  return 2 * R * Math.asin(Math.min(1, Math.sqrt(a)));
+};
 
 // Pause: Luecke zwischen zwei Messpunkten ab dieser Laenge; im Diagramm wird sie auf pauseW
 // Anzeige-Sekunden zusammengezogen (nur Anzeige, an den Daten aendert sich nichts).
@@ -57,8 +66,11 @@ export const CHANNELS = {
   // Geschwindigkeit in km/h (im FIT in m/s); Schwelle 29 km/h = 8 m/s Abweichung vom Median
   spd: { key: "spd", unit: "km/h", def: [0, 60],  min: 0, max: 108, jump: 29, dir: "both", half: 10, flatS: 60, flatMin: 2, surge: false, high: false,
          field: "speed", fieldE: "enhancedSpeed", avgField: "avgSpeed", maxField: "maxSpeed", avgFieldE: "enhancedAvgSpeed", maxFieldE: "enhancedMaxSpeed" },
+  // Distanz in m (Anzeige in km, Eingabe in km); keine Median-Spitze/Stillstand, stattdessen eigene Regeln
+  d:   { key: "d",   unit: "km", def: [0, 10000], min: 0, max: 300000, jump: Infinity, dir: "both", half: 10, flatS: 0, flatMin: -1000, surge: false, high: false,
+         field: "distance", totalField: "totalDistance" },
 };
-export const CHANNEL_ORDER = ["hr", "pow", "cad", "alt", "spd"];
+export const CHANNEL_ORDER = ["hr", "pow", "cad", "alt", "spd", "d"];
 
 /**
  * Anzeige-Achse: Messpunkte mit Anzeigezeit (disp), Luecken > pauseS und die Abschnitte (segs)
@@ -99,7 +111,7 @@ export function applyOps(recs, ops, ch = "hr") {
     if ((op.ch ?? "hr") !== ch) continue;
     const a = Math.max(0, Math.floor(op.a)), b = Math.min(eff.length - 1, Math.floor(op.b));
     if (!(b >= a)) continue;
-    if (op.mode === "invalid") { for (let i = a; i <= b; i++) eff[i] = null; continue; }
+    if (op.mode === "invalid" || op.mode === "gps") { for (let i = a; i <= b; i++) eff[i] = null; continue; }
     if (op.mode === "set") {
       const v = rd(spec, Number(op.value));
       for (let i = a; i <= b; i++) eff[i] = Number.isFinite(v) ? v : null;
@@ -257,6 +269,34 @@ export function detect(recs, eff, { hrMax = 0, ch = "hr" } = {}) {
     i = j + 1;
   }
 
+  // 6. Distanz: Sprung/Rueckschritt zwischen zwei Messpunkten, GPS-Ausreisser (nur Kanal d)
+  if (ch === "d") {
+    const jump = new Uint8Array(n);
+    for (let i = 1; i < n; i++) {
+      if (eff[i] == null || eff[i - 1] == null) continue;
+      const dt = recs[i].t - recs[i - 1].t;
+      if (dt <= 0 || dt > 30) continue;
+      const dd = eff[i] - eff[i - 1];
+      if (dd < -0.5 || dd > 30 * dt + 2) jump[i] = 1; // > 108 km/h Schritt oder Rueckschritt
+    }
+    for (let i = 1; i < n;) {
+      if (jump[i]) {
+        let j = i; while (j + 1 < n && jump[j + 1]) j++;
+        take({ kind: "jump", a: i, b: j, action: "interp" });
+        i = j + 1;
+      } else i++;
+    }
+    // GPS-Ausreisser: ein Punkt ist von beiden Nachbarn aus unmoeglich weit weg und kehrt zurueck
+    for (let i = 1; i < n - 1; i++) {
+      const p = recs[i - 1], q = recs[i], r = recs[i + 1];
+      if (q.lat == null || q.lon == null || p.lat == null || p.lon == null || r.lat == null || r.lon == null) continue;
+      const dt1 = q.t - p.t, dt2 = r.t - q.t;
+      if (dt1 <= 0 || dt2 <= 0 || dt1 > 30 || dt2 > 30) continue;
+      const s1 = havM(p.lat, p.lon, q.lat, q.lon), s2 = havM(q.lat, q.lon, r.lat, r.lon);
+      if (s1 > Math.max(40, 30 * dt1) && s2 > Math.max(40, 30 * dt2)) take({ kind: "gps", a: i, b: i, action: "gps" });
+    }
+  }
+
   out.sort((p, q) => p.a - q.a);
   return out.map((f) => {
     const vals = eff.slice(f.a, f.b + 1).filter((v) => v != null);
@@ -368,8 +408,17 @@ export function buildClean(fit, recs, ops, { markNew = true } = {}) {
       }
       if (!any) continue;
       touched = true;
-      const st = windowStats(recs, effs[ch], w[0], w[1]);
       const n2 = nm(ch);
+      if (ch === "d") {
+        // totalDistance = letzter gueltiger Distanzwert der Runde/Sitzung
+        let last = null;
+        for (let i = 0; i < recs.length; i++) {
+          if (recs[i].t >= w[0] && recs[i].t <= w[1] && effs.d[i] != null) last = effs.d[i];
+        }
+        if (last != null) m[spec.totalField] = Math.round(last * 100) / 100; else delete m[spec.totalField];
+        continue;
+      }
+      const st = windowStats(recs, effs[ch], w[0], w[1]);
       // Tempo fuehren wir in km/h, im FIT stehen Geschwindigkeiten in m/s
       const conv = ch === "spd" ? (x) => Math.round((x / 3.6) * 1000) / 1000 : (x) => x;
       if (st) {
@@ -382,6 +431,12 @@ export function buildClean(fit, recs, ops, { markNew = true } = {}) {
     return touched ? m : { ...o };
   };
   const sessions = S0.map(fix), laps = L0.map(fix);
+  // GPS-Ausreisser: betroffene Messpunkte verlieren ihre Position (positionLat/positionLong)
+  const gpsDrop = new Uint8Array(recs.length);
+  for (const op of ops) if (op.mode === "gps") {
+    const a = Math.max(0, Math.floor(op.a)), b = Math.min(recs.length - 1, Math.floor(op.b));
+    for (let i = a; i <= b; i++) gpsDrop[i] = 1;
+  }
 
   const list = [];
   let k = 0, si = 0, li = 0;
@@ -397,8 +452,10 @@ export function buildClean(fit, recs, ops, { markNew = true } = {}) {
         if (v == null) delete m[fld];
         else if (ch === "alt") m[fld] = Math.round(v * 10) / 10;
         else if (ch === "spd") m[fld] = Math.round((v / 3.6) * 1000) / 1000; // FIT speichert m/s
+        else if (ch === "d") m[fld] = Math.round(v * 100) / 100; // FIT speichert cm
         else m[fld] = Math.round(v);
       }
+      if (gpsDrop[i]) { if (!m) m = { ...x.m }; delete m.positionLat; delete m.positionLong; }
       list.push(m ? { ...x, m } : x);
       continue;
     }

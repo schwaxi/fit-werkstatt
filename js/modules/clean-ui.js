@@ -26,7 +26,7 @@ const paceStr = (sec) => {
 };
 const spdShort = (v) => (v == null ? "–" : isPace() ? (v > 0.5 ? paceStr(3600 / v) : "–") : v.toFixed(1));
 const spdTxt = (v) => (v == null ? t("none") : isPace() ? spdShort(v) + " /km" : v.toFixed(1) + " km/h");
-const valTxt = (v, c = C.channel) => (c === "spd" ? spdTxt(v) : num(v));
+const valTxt = (v, c = C.channel) => (c === "spd" ? spdTxt(v) : c === "d" ? (v == null ? t("none") : (v / 1000).toFixed(2) + " km") : num(v));
 const chLabel = (c) => t(c === "spd" && C.sport === "running" ? "clChPace" : "clCh_" + c);
 const chAvgLabel = (c) => t(c === "spd" && C.sport === "running" ? "clChAvgPace" : "clChAvg_" + c);
 const chMaxLabel = (c) => t(c === "spd" && C.sport === "running" ? "clChMaxPace" : "clChMax_" + c);
@@ -125,6 +125,7 @@ function doAction(a) {
       if (sec > 0) v = 3600 / sec;
     }
     v = spec.key === "spd" ? Math.round(v * 10) / 10 : Math.round(v);
+    if (spec.key === "d") v = Math.round(v * 100) / 100 * 1000; // Eingabe in km, intern Meter
     if (Number.isFinite(v) && v >= spec.min && v <= spec.max) push({ ...op, mode: "set", value: v });
   }
 }
@@ -251,10 +252,11 @@ function chartSvg(recs, eff, findings, sel, spec) {
         `<text x="${x}" y="${H - 6}" font-size="11" fill="#646b73" text-anchor="middle">${new Date(rt * 1000).toLocaleTimeString(loc(), { hour: "2-digit", minute: "2-digit", ...(step < 60 ? { second: "2-digit" } : {}) })}</text>`;
     }
   }
-  const ystep = [10, 20, 25, 50, 100, 200, 500, 1000].find((s) => (hi - lo) / s <= 5) ?? 1000;
+  const ystep = [10, 20, 25, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000].find((s) => (hi - lo) / s <= 5) ?? 20000;
+  const yLbl = spec.key === "d" ? (v) => (v / 1000).toFixed(1) : (v) => v; // Distanz in km an der Achse
   for (let v = Math.ceil(lo / ystep) * ystep; v <= hi; v += ystep) {
     svg += `<line x1="${X0}" x2="${X1}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" stroke="#ece9e3"/>` +
-      `<text x="${X0 - 6}" y="${(Y(v) + 4).toFixed(1)}" font-size="11" fill="#646b73" text-anchor="end">${v}</text>`;
+      `<text x="${X0 - 6}" y="${(Y(v) + 4).toFixed(1)}" font-size="11" fill="#646b73" text-anchor="end">${yLbl(v)}</text>`;
   }
   svg += `<g clip-path="url(#cl-clip)">`;
   // Pausen: markieren, wie lang die Luecke war (bei "Pausen ausblenden" nur ein schmaler Streifen)
@@ -430,7 +432,8 @@ function render() {
   const findHtml = findings.map((f, k) => {
     const vals = eff.slice(f.a, f.b + 1);
     const unitTxt = ch === "spd" ? (isPace() ? "/km" : "km/h") : spec.unit;
-    const seq = vals.length <= 8 ? vals.map((v) => (ch === "spd" ? spdShort(v) : v)).join(" → ") + " " + unitTxt : `${ch === "spd" ? spdShort(f.min) : f.min}–${ch === "spd" ? spdShort(f.max) : f.max} ${unitTxt}`;
+    const vshort = (v) => (ch === "spd" ? spdShort(v) : ch === "d" ? (v / 1000).toFixed(2) : v);
+    const seq = vals.length <= 8 ? vals.map(vshort).join(" → ") + " " + unitTxt : `${vshort(f.min)}–${vshort(f.max)} ${unitTxt}`;
     const durTxt = hms(Math.max(1, Math.round(f.t1 - f.t0 + 1)));
     const actTxt = f.action === "interp" ? t("clAct_interp") : t("clAct_invalid");
     return `<div class="seg-row cl-find">
@@ -495,7 +498,7 @@ function render() {
           </div>
           ${spec.smooth ? `<div class="sw-row"><button class="btn2" data-a="smooth" ${sr ? "" : "disabled"}>≈ ${esc(t("clSmooth"))}</button></div>` : ""}
           <div class="sw-row">
-            <input id="cl-val" type="${ch === "spd" ? "text" : "number"}" ${ch === "spd" ? "" : `min="${spec.min}" max="${spec.max}"`} step="1" placeholder="${esc(ch === "spd" ? "km/h · 5:30" : spec.unit)}" value="${esc(C.setVal)}">
+            <input id="cl-val" type="${ch === "spd" ? "text" : "number"}" ${ch === "spd" ? "" : `min="${ch === "d" ? 0 : spec.min}" max="${ch === "d" ? 300 : spec.max}"`} step="1" placeholder="${esc(ch === "spd" ? "km/h · 5:30" : spec.unit)}" value="${esc(C.setVal)}">
             <button class="btn2" data-a="set" ${sr ? "" : "disabled"}>${esc(t("clSetValue"))}</button>
           </div>
           ${sr ? nudgeRow("a") + nudgeRow("b") : ""}

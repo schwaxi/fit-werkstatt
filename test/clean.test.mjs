@@ -82,7 +82,7 @@ assert.equal(ax.disp[3].br, true); assert.equal(ax.disp[2].br, false); assert.eq
 
 // ---- Kanaele: Leistung und Trittfrequenz
 const altv = (n, v) => Array.from({ length: n }, (_, i) => v + (i % 2));
-const mkCh = (vals, ch) => vals.map((v, i) => ({ t: 1700000000 + i, hr: ch === "hr" ? v : null, pow: ch === "pow" ? v : null, cad: ch === "cad" ? v : null, alt: ch === "alt" ? v : null, spd: ch === "spd" ? v : null, d: null }));
+const mkCh = (vals, ch) => vals.map((v, i) => ({ t: 1700000000 + i, hr: ch === "hr" ? v : null, pow: ch === "pow" ? v : null, cad: ch === "cad" ? v : null, alt: ch === "alt" ? v : null, spd: ch === "spd" ? v : null, d: ch === "d" ? v : null }));
 // Leistung: Spitze mitten in gleichmaessigem Treten
 const pw = [...altv(60, 240), 1500, ...altv(60, 240)];
 const fp = detect(mkCh(pw, "pow"), pw, { ch: "pow" });
@@ -130,6 +130,18 @@ const sf = [...altv(20, 30), ...Array(70).fill(30), ...altv(20, 30)];
 assert.ok(detect(mkCh(sf, "spd"), sf, { ch: "spd" }).some((x) => x.kind === "flat"));
 const sz = [...altv(20, 30), ...Array(70).fill(0), ...altv(20, 30)];
 assert.ok(!detect(mkCh(sz, "spd"), sz, { ch: "spd" }).some((x) => x.kind === "flat"), "0 km/h ist kein Stillstand");
+// Distanz (m): Sprung/Rueckschritt wird erkannt und interpoliert; GPS-Ausreisser (ein Punkt weit weg)
+const ds = []; for (let i = 0; i < 30; i++) ds.push(i * 10);
+ds[20] = 400;
+const dd0 = detect(mkCh(ds, "d"), ds, { ch: "d" });
+assert.ok(dd0.some((x) => x.kind === "jump"), "Distanzsprung: " + JSON.stringify(dd0));
+const ed = applyOps(mkCh(ds, "d"), [{ ch: "d", a: dd0[0].a, b: dd0[0].b, mode: "interp" }], "d");
+assert.ok(Math.abs(ed[20] - 200) < 1 && Math.abs(ed[21] - 210) < 1, "Sprung interpoliert: " + ed.slice(19, 23));
+assert.equal(detect(mkCh(ds, "d"), ed, { ch: "d" }).length, 0);
+const gp = Array.from({ length: 30 }, (_, i) => ({ t: 1700000000 + i, hr: null, pow: null, cad: null, alt: null, spd: null, d: i * 10, lat: 48 + i * 0.0001, lon: 14 }));
+gp[15].lat = 48.05;
+const fg = detect(gp, gp.map((r) => r.d), { ch: "d" });
+assert.ok(fg.some((x) => x.kind === "gps" && x.a === 15 && x.action === "gps"), "GPS-Ausreisser: " + JSON.stringify(fg));
 
 const [file, out] = process.argv.slice(2);
 if (!file) { console.log("Regeln getestet (ohne FIT-Datei)."); process.exit(0); }
@@ -208,7 +220,8 @@ const altE = fit.by.recordMesgs.some((r) => r.enhancedAltitude !== undefined);
 const spdE = fit.by.recordMesgs.some((r) => r.enhancedSpeed !== undefined);
 for (const [ch, field, avgF] of [["pow", "power", "avgPower"], ["cad", "cadence", "avgCadence"],
   ["alt", altE ? "enhancedAltitude" : "altitude", altE ? "enhancedAvgAltitude" : "avgAltitude"],
-  ["spd", spdE ? "enhancedSpeed" : "speed", spdE ? "enhancedAvgSpeed" : "avgSpeed"]]) {
+  ["spd", spdE ? "enhancedSpeed" : "speed", spdE ? "enhancedAvgSpeed" : "avgSpeed"],
+  ["d", "distance", "totalDistance"]]) {
   const ov = recs.map((r) => r[ch] ?? null);
   const nValid = ov.filter((v) => v != null).length;
   if (nValid < 50) continue;
