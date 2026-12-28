@@ -282,7 +282,12 @@ export function detect(recs, eff, { hrMax = 0, ch = "hr" } = {}) {
     for (let i = 1; i < n;) {
       if (jump[i]) {
         let j = i; while (j + 1 < n && jump[j + 1]) j++;
-        take({ kind: "jump", a: i, b: j, action: "interp" });
+        // Stand die Distanz davor still (gleicher Wert, z. B. GPS weg und wird beim Wiederkommen
+        // nachgeholt)? Dann die ganze Standphase interpolieren statt nur den Sprungpunkt.
+        let s = i - 1;
+        while (s > 0 && eff[s] != null && eff[s] === eff[s - 1]) s--;
+        if (i - s >= 2) take({ kind: "jump", a: s, b: i - 1, action: "interp" });
+        else take({ kind: "jump", a: i, b: j, action: "interp" });
         i = j + 1;
       } else i++;
     }

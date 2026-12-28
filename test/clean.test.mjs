@@ -142,6 +142,20 @@ const gp = Array.from({ length: 30 }, (_, i) => ({ t: 1700000000 + i, hr: null, 
 gp[15].lat = 48.05;
 const fg = detect(gp, gp.map((r) => r.d), { ch: "d" });
 assert.ok(fg.some((x) => x.kind === "gps" && x.a === 15 && x.action === "gps"), "GPS-Ausreisser: " + JSON.stringify(fg));
+// Plateau + Nachhol-Sprung (GPS weg: Distanz steht still, wird beim Wiederkommen nachgeholt)
+const dp = [];
+{
+  let v = 0;
+  for (let i = 0; i < 20; i++) { v += 10; dp.push(v); }        // 0..19: 10..200
+  for (let i = 0; i < 20; i++) dp.push(v);                      // 20..39: Stand
+  dp.push(v + 400);                                             // 40: Nachhol-Sprung auf 600
+  for (let i = 1; i <= 10; i++) dp.push(v + 400 + i * 10);      // 41..50: weiter
+}
+const fp2 = detect(mkCh(dp, "d"), dp, { ch: "d" });
+assert.ok(fp2.some((x) => x.kind === "jump" && x.a <= 20 && x.b === 39), "Plateau-Sprung: " + JSON.stringify(fp2));
+const ep2 = applyOps(mkCh(dp, "d"), [{ ch: "d", a: fp2[0].a, b: fp2[0].b, mode: "interp" }], "d");
+assert.ok(ep2[20] > 200 && ep2[20] < 600 && ep2[39] < 600, "Plateau aufgefuellt: " + ep2.slice(19, 41));
+assert.equal(detect(mkCh(dp, "d"), ep2, { ch: "d" }).length, 0);
 
 const [file, out] = process.argv.slice(2);
 if (!file) { console.log("Regeln getestet (ohne FIT-Datei)."); process.exit(0); }
