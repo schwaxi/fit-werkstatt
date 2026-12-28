@@ -3,9 +3,9 @@ import { mountLinkRow } from "../garmin-link.js";
 import { expandZips } from "../zip.js";
 import { t, getLang, onLang } from "../i18n.js";
 import { readFit, writeFit } from "../fit-io.js";
-import { cleanFromFit, applyOps, detect, stats, rangeOf, buildClean, axisFromRecs } from "./clean-edit.js";
+import { cleanFromFit, applyOps, detect, stats, rangeOf, buildClean, axisFromRecs, CHANNELS, CHANNEL_ORDER } from "./clean-edit.js";
 
-const C = { fit: null, name: "", recs: null, t0: 0, t1: 0, ops: [], sel: null, hrMax: 0, markNew: true, setVal: "", drag: null, view: null, dragView: false, compress: true, disp: null, dispGaps: [], dispSegs: [] };
+const C = { fit: null, name: "", recs: null, t0: 0, t1: 0, ops: [], sel: null, hrMax: 0, markNew: true, setVal: "", drag: null, view: null, dragView: false, compress: true, disp: null, dispGaps: [], dispSegs: [], channel: "hr", avail: ["hr"] };
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const loc = () => (getLang() === "de" ? "de-AT" : "en-GB");
@@ -28,6 +28,17 @@ const storedCompress = () => { try { return localStorage.getItem(COMPRESS_KEY) !
 function buildAxis() {
   const ax = axisFromRecs(C.recs, { compress: C.compress });
   C.disp = ax.disp; C.dispGaps = ax.gaps; C.dispSegs = ax.segs;
+}
+// Kanaele, die in der Datei wirklich Daten haben (fuer Leistung/Kadenz mindestens 20 Werte)
+function channelsOf(recs) {
+  const out = [];
+  for (const ch of CHANNEL_ORDER) {
+    const k = CHANNELS[ch].key;
+    let n = 0;
+    for (const r of recs) if (r[k] != null) n++;
+    if (ch === "hr" ? n > 0 : n >= 20) out.push(ch);
+  }
+  return out.length ? out : ["hr"];
 }
 
 export function initClean() {
@@ -58,6 +69,8 @@ async function load(file) {
     findCache = null;
     C.compress = storedCompress();
     buildAxis();
+    C.avail = channelsOf(C.recs);
+    C.channel = C.avail[0];
     const st = $(".drop-state", $("#drop-clean")); st.removeAttribute("data-i18n");
     st.textContent = "✓ " + file.name; $("#drop-clean").classList.add("done");
     $("#clean-work").hidden = false;
@@ -81,11 +94,12 @@ function doAction(a) {
   if (a === "clear") { C.sel = null; return render(); }
   const sr = selIdx();
   if (!sr) return;
-  if (a === "invalid") push({ a: sr.a, b: sr.b, mode: "invalid" });
-  else if (a === "interp") push({ a: sr.a, b: sr.b, mode: "interp" });
+  const spec = CHANNELS[C.channel];
+  const op = { ch: C.channel, a: sr.a, b: sr.b, mode: a };
+  if (a === "invalid" || a === "interp") push(op);
   else if (a === "set") {
     const v = Math.round(Number($("#cl-val").value));
-    if (Number.isFinite(v) && v >= 30 && v <= 230) push({ a: sr.a, b: sr.b, mode: "set", value: v });
+    if (Number.isFinite(v) && v >= spec.min && v <= spec.max) push({ ...op, mode: "set", value: v });
   }
 }
 
@@ -169,7 +183,7 @@ function axisReal(t) {
 const viewSpan = () => { const [a, b] = viewRange(); return b - a || 1; };
 const xOf = (t) => X0 + ((t - viewRange()[0]) / viewSpan()) * (X1 - X0);
 
-function chartSvg(recs, eff, findings, sel) {
+function chartSvg(recs, eff, findings, sel, spec) {
   const [vt0, vt1] = viewRange(), span = viewSpan();
   const X = (t) => X0 + ((t - vt0) / span) * (X1 - X0);
   // sichtbare Messpunkte, mit je einem Nachbarn fuer den Linienanschluss am Rand
@@ -181,16 +195,17 @@ function chartSvg(recs, eff, findings, sel) {
     for (let i = recs.length - 1; i >= 0; i--) if (recs[i].t <= vt1) { b = i; break; }
     ia = Math.max(0, a - 1); ib = Math.min(recs.length - 1, b + 1);
   }
+  const key = spec.key;
   const vals = [];
   for (let i = ia; i <= ib; i++) {
     if (eff[i] != null) vals.push(eff[i]);
-    if (recs[i].hr != null) vals.push(recs[i].hr);
+    if (recs[i][key] != null) vals.push(recs[i][key]);
   }
-  if (!vals.length) for (let i = 0; i < recs.length; i++) { if (eff[i] != null) vals.push(eff[i]); if (recs[i].hr != null) vals.push(recs[i].hr); }
-  let lo = 40, hi = 200;
+  if (!vals.length) for (let i = 0; i < recs.length; i++) { if (eff[i] != null) vals.push(eff[i]); if (recs[i][key] != null) vals.push(recs[i][key]); }
+  let lo = spec.def[0], hi = spec.def[1];
   if (vals.length) {
     lo = Math.min(...vals); hi = Math.max(...vals);
-    if (C.hrMax > 0) hi = Math.max(hi, C.hrMax);
+    if (spec.high && C.hrMax > 0) hi = Math.max(hi, C.hrMax);
     lo = Math.max(0, Math.floor((lo - 4) / 10) * 10);
     hi = Math.ceil((hi + 4) / 10) * 10;
     if (hi - lo < 20) hi = lo + 20;
@@ -210,7 +225,7 @@ function chartSvg(recs, eff, findings, sel) {
         `<text x="${x}" y="${H - 6}" font-size="11" fill="#646b73" text-anchor="middle">${new Date(rt * 1000).toLocaleTimeString(loc(), { hour: "2-digit", minute: "2-digit", ...(step < 60 ? { second: "2-digit" } : {}) })}</text>`;
     }
   }
-  const ystep = [10, 20, 25, 50].find((s) => (hi - lo) / s <= 5) ?? 50;
+  const ystep = [10, 20, 25, 50, 100, 200, 500, 1000].find((s) => (hi - lo) / s <= 5) ?? 1000;
   for (let v = Math.ceil(lo / ystep) * ystep; v <= hi; v += ystep) {
     svg += `<line x1="${X0}" x2="${X1}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}" stroke="#ece9e3"/>` +
       `<text x="${X0 - 6}" y="${(Y(v) + 4).toFixed(1)}" font-size="11" fill="#646b73" text-anchor="end">${v}</text>`;
@@ -240,7 +255,7 @@ function chartSvg(recs, eff, findings, sel) {
       `<line x1="${a.toFixed(1)}" x2="${a.toFixed(1)}" y1="${Y0}" y2="${Y1}" stroke="#1f6fd1" stroke-width="1.5"/>` +
       `<line x1="${b.toFixed(1)}" x2="${b.toFixed(1)}" y1="${Y0}" y2="${Y1}" stroke="#1f6fd1" stroke-width="1.5"/>`;
   }
-  if (C.hrMax > 0) {
+  if (spec.high && C.hrMax > 0) {
     svg += `<line x1="${X0}" x2="${X1}" y1="${Y(C.hrMax).toFixed(1)}" y2="${Y(C.hrMax).toFixed(1)}" stroke="#c0392b" stroke-width="1.2" stroke-dasharray="6 4"/>` +
       `<text x="${X1 - 4}" y="${(Y(C.hrMax) - 4).toFixed(1)}" font-size="10" fill="#c0392b" text-anchor="end">${esc(t("clMaxHr"))} ${C.hrMax}</text>`;
   }
@@ -256,7 +271,7 @@ function chartSvg(recs, eff, findings, sel) {
     }
     return d;
   };
-  const dOrig = path((i) => recs[i].hr), dEff = path((i) => eff[i]);
+  const dOrig = path((i) => recs[i][key]), dEff = path((i) => eff[i]);
   if (dOrig) svg += `<path d="${dOrig}" fill="none" stroke="#c0392b" stroke-width="1.1" stroke-dasharray="3 3" opacity=".55" stroke-linejoin="round"/>`;
   if (dEff) svg += `<path d="${dEff}" fill="none" stroke="#1f6fd1" stroke-width="1.8" stroke-linejoin="round"/>`;
   svg += `</g>`;
@@ -354,18 +369,19 @@ function bindChart() {
 // ---------------------------------------------------------------- Darstellung
 
 function findingsFor(recs, eff) {
-  const key = `${C.hrMax}|` + C.ops.map((o) => `${o.a}:${o.b}:${o.mode}:${o.value ?? ""}`).join(",");
+  const key = `${C.channel}|${C.hrMax}|` + C.ops.map((o) => `${o.ch ?? "hr"}:${o.a}:${o.b}:${o.mode}:${o.value ?? ""}`).join(",");
   if (findCache && findCache.key === key && findCache.recs === recs) return findCache.list;
-  const list = detect(recs, eff, { hrMax: C.hrMax });
+  const list = detect(recs, eff, { hrMax: C.hrMax, ch: C.channel });
   findCache = { key, recs, list };
   return list;
 }
 
 function render() {
   const recs = C.recs;
-  const eff = applyOps(recs, C.ops);
+  const ch = C.channel, spec = CHANNELS[ch] ?? CHANNELS.hr;
+  const eff = applyOps(recs, C.ops, ch);
   const findings = findingsFor(recs, eff);
-  const before = stats(recs, recs.map((r) => r.hr));
+  const before = stats(recs, recs.map((r) => r[spec.key] ?? null));
   const after = stats(recs, eff);
   const s0 = C.fit.by.sessionMesgs?.[0] ?? {};
   const sr = selIdx();
@@ -374,8 +390,8 @@ function render() {
   const tiles = [
     [t("clDate"), esc(date)],
     [t("clTime"), s0.totalTimerTime != null ? hms(s0.totalTimerTime) : t("none")],
-    [t("avgHr"), num(after.avg)],
-    [t("clMax"), num(after.max)],
+    [t("clChAvg_" + ch), num(after.avg)],
+    [t("clChMax_" + ch), num(after.max)],
     [t("clSamples"), `${after.n} / ${recs.length}`],
     [t("clFindings"), String(findings.length)],
   ];
@@ -387,7 +403,7 @@ function render() {
 
   const findHtml = findings.map((f, k) => {
     const vals = eff.slice(f.a, f.b + 1);
-    const seq = vals.length <= 8 ? vals.join(" → ") + " bpm" : `${f.min}–${f.max} bpm`;
+    const seq = vals.length <= 8 ? vals.join(" → ") + " " + spec.unit : `${f.min}–${f.max} ${spec.unit}`;
     const durTxt = hms(Math.max(1, Math.round(f.t1 - f.t0 + 1)));
     const actTxt = f.action === "interp" ? t("clAct_interp") : t("clAct_invalid");
     return `<div class="seg-row cl-find">
@@ -407,7 +423,7 @@ function render() {
     ? `<ul class="cl-ops">${C.ops.map((op, i) => {
         const a = recs[Math.max(0, Math.min(recs.length - 1, op.a))], b = recs[Math.min(recs.length - 1, op.b)];
         const label = op.mode === "invalid" ? t("clOp_invalid") : op.mode === "interp" ? t("clOp_interp") : t("clOp_set", { v: op.value });
-        return `<li><span>${clock(a.t)}–${clock(b.t)} · ${esc(label)}</span><button class="mini" data-unop="${i}" title="${esc(t("clRemove"))}">✕</button></li>`;
+        return `<li><span><i class="cl-opch">${esc(t("clCh_" + (op.ch ?? "hr")))}</i> ${clock(a.t)}–${clock(b.t)} · ${esc(label)}</span><button class="mini" data-unop="${i}" title="${esc(t("clRemove"))}">✕</button></li>`;
       }).join("")}</ul>`
     : `<p class="note">${esc(t("clNoApplied"))}</p>`;
 
@@ -419,13 +435,14 @@ function render() {
     <div class="sw-grid">
       <div class="cl-main">
         <div class="card">
-          <h2>${esc(t("hr"))}</h2>
+          <h2>${esc(t("clCh_" + ch))}</h2>
+          ${C.avail.length > 1 ? `<div class="cl-chans">${C.avail.map((c) => `<button class="cl-chan${c === ch ? " on" : ""}" data-ch="${c}">${esc(t("clCh_" + c))}</button>`).join("")}</div>` : ""}
           <div class="legend">
             <span><i style="background:#1f6fd1"></i>${esc(t("clNow"))}</span>
             <span><i style="background:#c0392b;opacity:.55"></i>${esc(t("clOrig"))}</span>
             <span><i style="background:#e8741a;opacity:.4"></i>${esc(t("clFindingLegend"))}</span>
           </div>
-          <div class="cl-chart">${chartSvg(C.disp, eff, findings, C.sel)}${overviewSvg(C.disp, eff)}</div>
+          <div class="cl-chart">${chartSvg(C.disp, eff, findings, C.sel, spec)}${overviewSvg(C.disp, eff)}</div>
           <div class="cl-zoom">
             <button class="btn2" data-zoom="out" title="${esc(t("clZoomOutT"))}">−</button>
             <button class="btn2" data-zoom="in" title="${esc(t("clZoomInT"))}">+</button>
@@ -450,14 +467,14 @@ function render() {
             <button class="btn2" data-a="interp" ${sr ? "" : "disabled"}>〜 ${esc(t("clInterp"))}</button>
           </div>
           <div class="sw-row">
-            <input id="cl-val" type="number" min="30" max="230" step="1" placeholder="bpm" value="${esc(C.setVal)}">
+            <input id="cl-val" type="number" min="${spec.min}" max="${spec.max}" step="1" placeholder="${esc(spec.unit)}" value="${esc(C.setVal)}">
             <button class="btn2" data-a="set" ${sr ? "" : "disabled"}>${esc(t("clSetValue"))}</button>
           </div>
           ${sr ? nudgeRow("a") + nudgeRow("b") : ""}
           <div class="sw-row"><button class="btn2" data-a="clear" ${sr ? "" : "disabled"}>${esc(t("swClearSel"))}</button></div>
-          <div class="sw-row"><label for="cl-max">${esc(t("clMaxHr"))}</label>
+          ${ch === "hr" ? `<div class="sw-row"><label for="cl-max">${esc(t("clMaxHr"))}</label>
             <input id="cl-max" type="number" min="0" max="240" step="1" value="${C.hrMax}"> <span>bpm</span></div>
-          <p class="note" style="margin:0">${esc(t("clMaxHrHint"))}</p>
+          <p class="note" style="margin:0">${esc(t("clMaxHrHint"))}</p>` : ""}
         </div>
         <div class="card sw-tools">
           <h3>${esc(t("clApplied"))}</h3>
@@ -471,8 +488,8 @@ function render() {
           <h3>${esc(t("result"))}</h3>
           <table class="res">
             <tr><th></th><th>${esc(t("before"))}</th><th>${esc(t("after"))}</th></tr>
-            <tr><td>${esc(t("avgHr"))}</td><td>${num(before.avg)}</td><td class="new">${num(after.avg)}</td></tr>
-            <tr><td>${esc(t("clMax"))}</td><td>${num(before.max)}</td><td class="new">${num(after.max)}</td></tr>
+            <tr><td>${esc(t("clChAvg_" + ch))}</td><td>${num(before.avg)}</td><td class="new">${num(after.avg)}</td></tr>
+            <tr><td>${esc(t("clChMax_" + ch))}</td><td>${num(before.max)}</td><td class="new">${num(after.max)}</td></tr>
             <tr><td>${esc(t("clValid"))}</td><td>${before.n}</td><td class="new">${after.n}</td></tr>
           </table>
           <label class="opt"><input type="checkbox" id="cl-new" ${C.markNew ? "checked" : ""}> ${esc(t("optNew"))}</label>
@@ -484,9 +501,14 @@ function render() {
     </div>`;
 
   // Ereignisse
+  document.querySelectorAll("#clean-work [data-ch]").forEach((b) => (b.onclick = () => {
+    if (b.dataset.ch === C.channel) return;
+    C.channel = b.dataset.ch;
+    render();
+  }));
   document.querySelectorAll("#clean-work [data-apply]").forEach((b) => (b.onclick = () => {
     const f = findings[Number(b.dataset.apply)];
-    push({ a: f.a, b: f.b, mode: f.action });
+    push({ ch: C.channel, a: f.a, b: f.b, mode: f.action });
   }));
   document.querySelectorAll("#clean-work [data-select]").forEach((b) => (b.onclick = () => {
     const f = findings[Number(b.dataset.select)];
@@ -533,8 +555,7 @@ function render() {
 }
 
 function download() {
-  const eff = applyOps(C.recs, C.ops);
-  const bytes = writeFit(buildClean(C.fit, C.recs, eff, { markNew: C.markNew }).list);
+  const bytes = writeFit(buildClean(C.fit, C.recs, C.ops, { markNew: C.markNew }).list);
   const url = URL.createObjectURL(new Blob([bytes], { type: "application/octet-stream" }));
   const a = Object.assign(document.createElement("a"), { href: url, download: `${C.name || "aktivitaet"}_werkstatt.fit` });
   document.body.appendChild(a); a.click(); a.remove();

@@ -80,6 +80,34 @@ assert.equal(ax.segs.length, 2);
 assert.deepEqual([ax.segs[1].d0 - 1700000000, ax.segs[1].r0 - 1700000000], [92, 200]);
 assert.equal(ax.disp[3].br, true); assert.equal(ax.disp[2].br, false); assert.equal(ax.disp[3].hr, 100);
 
+// ---- Kanaele: Leistung und Trittfrequenz
+const altv = (n, v) => Array.from({ length: n }, (_, i) => v + (i % 2));
+const mkCh = (vals, ch) => vals.map((v, i) => ({ t: 1700000000 + i, hr: ch === "hr" ? v : null, pow: ch === "pow" ? v : null, cad: ch === "cad" ? v : null, d: null }));
+// Leistung: Spitze mitten in gleichmaessigem Treten
+const pw = [...altv(60, 240), 1500, ...altv(60, 240)];
+const fp = detect(mkCh(pw, "pow"), pw, { ch: "pow" });
+assert.ok(fp.some((x) => x.kind === "spike" && x.max === 1500), "Leistungsspitze: " + JSON.stringify(fp));
+const ep = applyOps(mkCh(pw, "pow"), [{ ch: "pow", a: fp[0].a, b: fp[0].b, mode: "interp" }], "pow");
+assert.ok(ep[60] < 400, "Spitze interpoliert: " + ep[60]);
+assert.equal(detect(mkCh(pw, "pow"), ep, { ch: "pow" }).length, 0);
+// unmoegliche Leistung
+const pw2 = [...altv(30, 240), ...Array(5).fill(3000), ...altv(30, 240)];
+assert.ok(detect(mkCh(pw2, "pow"), pw2, { ch: "pow" }).some((x) => x.kind === "range"));
+// Stillstand: derselbe Wert eine Minute; 0 W (Rollen) zaehlt nicht
+const pf = [...altv(20, 240), ...Array(70).fill(240), ...altv(20, 240)];
+assert.ok(detect(mkCh(pf, "pow"), pf, { ch: "pow" }).some((x) => x.kind === "flat"));
+const pz = [...altv(20, 240), ...Array(70).fill(0), ...altv(20, 240)];
+assert.ok(!detect(mkCh(pz, "pow"), pz, { ch: "pow" }).some((x) => x.kind === "flat"), "0 W ist kein Stillstand");
+// Trittfrequenz: Ausreisser ueber 230 rpm
+const cd = [...altv(60, 85), 250, ...altv(60, 85)];
+assert.ok(detect(mkCh(cd, "cad"), cd, { ch: "cad" }).some((x) => x.kind === "range" || x.kind === "spike"), "Kadenz-Ausreisser");
+// Kanaele stoeren einander nicht
+const recsMix = [{ t: 1, hr: 100, pow: 250, cad: 80 }, { t: 2, hr: 110, pow: 260, cad: 82 }];
+const opsMix = [{ ch: "pow", a: 0, b: 0, mode: "set", value: 111 }];
+assert.deepEqual(applyOps(recsMix, opsMix, "hr"), [100, 110]);
+assert.deepEqual(applyOps(recsMix, opsMix, "pow"), [111, 260]);
+assert.deepEqual(applyOps(recsMix, opsMix, "cad"), [80, 82]);
+
 const [file, out] = process.argv.slice(2);
 if (!file) { console.log("Regeln getestet (ohne FIT-Datei)."); process.exit(0); }
 
@@ -96,7 +124,7 @@ const S0 = fit.by.sessionMesgs[0];
 console.log("Messpunkte", recs.length, "· Dauer", Math.round(t1 - t0), "s · Puls", before.avg, "/", before.max, "· Sitzung", S0.avgHeartRate, "/", S0.maxHeartRate);
 
 // unveraendert schreiben: alles bleibt wie es war
-let res = buildClean(fit, recs, eff0);
+let res = buildClean(fit, recs, []);
 let back = readFit(writeFit(res.list));
 assert.equal(back.errors.length, 0);
 assert.equal(back.by.recordMesgs.length, recs.length);
@@ -118,7 +146,7 @@ if (spike) {
   assert.notEqual(eff1[spike.a], spike.max, "Spitze ersetzt: " + eff1.slice(spike.a, spike.b + 1));
   const f1 = detect(recs, eff1, {});
   assert.ok(!f1.some((x) => x.kind === "spike" && x.a <= spike.b && x.b >= spike.a), "Spitze weg");
-  res = buildClean(fit, recs, eff1);
+  res = buildClean(fit, recs, [{ a: spike.a, b: spike.b, mode: "interp" }]);
   back = readFit(writeFit(res.list));
   assert.equal(back.errors.length, 0);
   assert.equal(back.by.recordMesgs.length, recs.length);
@@ -140,7 +168,7 @@ for (let i = someA; i <= someB; i++) assert.equal(eff2[i], null);
 const st2 = stats(recs, eff2);
 assert.equal(st2.n, before.n - orig.slice(someA, someB + 1).filter((v) => v != null).length);
 assert.ok(st2.max <= before.max, "Maximum sinkt oder bleibt");
-res = buildClean(fit, recs, eff2);
+res = buildClean(fit, recs, [{ a: someA, b: someB, mode: "invalid" }]);
 back = readFit(writeFit(res.list));
 assert.equal(back.errors.length, 0);
 assert.equal(back.by.recordMesgs[someA].heartRate, undefined);
@@ -152,4 +180,21 @@ console.log("60 Messpunkte ungueltig:", before.avg + "/" + before.max, "->", st2
 // Wert setzen
 const eff3 = applyOps(recs, [{ a: someA, b: someA + 9, mode: "set", value: 150 }]);
 for (let i = someA; i <= someA + 9; i++) assert.equal(eff3[i], 150);
+// Leistung/Trittfrequenz schreiben, falls die Datei sie hat
+for (const [ch, field, avgF] of [["pow", "power", "avgPower"], ["cad", "cadence", "avgCadence"]]) {
+  const ov = recs.map((r) => r[ch] ?? null);
+  const nValid = ov.filter((v) => v != null).length;
+  if (nValid < 50) continue;
+  const opsC = [{ ch, a: someA, b: someB, mode: "invalid" }];
+  const eco = applyOps(recs, opsC, ch);
+  const stc = stats(recs, eco);
+  const backc = readFit(writeFit(buildClean(fit, recs, opsC).list));
+  assert.equal(backc.errors.length, 0);
+  assert.equal(backc.by.recordMesgs[someA][field], undefined, ch + " entfernt");
+  const lv = backc.by.recordMesgs.map((r) => r[field] ?? null);
+  for (let i = 0; i < recs.length; i++) if (i < someA || i > someB) assert.equal(lv[i], ov[i], ch + " @" + i + " unveraendert");
+  if (avgF in (fit.by.lapMesgs[0] ?? {})) assert.equal(typeof backc.by.lapMesgs[0][avgF], "number");
+  console.log(`  ${ch}: ${nValid} Werte, ${someB - someA + 1} Punkte ungueltig -> Ø ${stc.avg}, max ${stc.max}`);
+}
+
 console.log("Alle Bereinigungs-Tests bestanden.");

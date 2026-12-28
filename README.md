@@ -46,11 +46,11 @@ Eine Zeile pro Satz bzw. Pause. Übung ändern (Suche über alle Garmin-Übungen
 Wechselpunkte verschieben, wenn du bei Triathlon & Co. zu früh oder zu spät auf die nächste Sportart gedrückt hast. Für jeden Wechsel gibt es eine Zoom-Grafik der Geschwindigkeit (farbig nach Teil), Klick setzt den Wechsel, dazu ±1/±10 s, ein Vorschlag nach der stärksten Tempoänderung und die Karte. Unveränderte Teile bleiben wie von der Uhr; verschobene Teile und ihre Runden werden aus den Messpunkten neu berechnet.
 
 ### Messwerte bereinigen
-Puls-Aussetzer, eine eingefrorene Anzeige oder falsche Werte? Die Werkstatt zeigt den Pulsverlauf (gestrichelt der aufgezeichnete, blau der korrigierte) und schlägt auffällige Stellen vor:
+Puls-Aussetzer, eine eingefrorene Anzeige oder falsche Werte? Die Werkstatt zeigt den Verlauf (gestrichelt der aufgezeichnete, blau der korrigierte) und schlägt auffällige Stellen vor. Hat die Datei Leistung oder Trittfrequenz, erscheint über dem Diagramm eine Kanalauswahl **Puls · Leistung · Trittfrequenz** – jede Kurve mit eigenem Diagramm, eigenen Vorschlägen und Korrekturen:
 
-- **Unmöglicher Wert** (unter 30 oder über 230 bpm)
-- **Spitze**: weicht mehr als 30 bpm vom Median der 10 Messpunkte davor und danach ab (dieselbe Regel wie OpenAthletes „Spitzen entfernen“)
-- **Puls steht still**: derselbe Wert über mindestens eine Minute
+- **Unmöglicher Wert** (Puls unter 30 oder über 230 bpm, Leistung über 2500 W, Trittfrequenz über 230 rpm)
+- **Spitze**: weicht vom Median der 10 Messpunkte davor und danach ab – Puls mehr als 30 bpm (dieselbe Regel wie OpenAthletes „Spitzen entfernen“), Leistung 600 W, Trittfrequenz 45 rpm; bei Leistung und Trittfrequenz zählen nur zu hohe Werte, 0 (Rollen) zählt nicht mit
+- **Wert steht still**: derselbe Wert über mindestens eine Minute (bei Leistung und Trittfrequenz zählt 0 nicht – das ist Rollen)
 - **Puls-Sprung**: kurzer, schneller Anstieg weit über die Umgebung (Median der 90 s davor/danach), der schnell wieder abfällt – z. B. ein aussetzender Gurt. Auch ein anhaltend steiler Sprung (≥ 3 bpm/s, ≥ 70 bpm über der Umgebung, z. B. 230 bpm für zwei Minuten) zählt dazu.
 - **Über Maximalpuls**: optional deinen Maximalpuls eintragen, alles darüber wird gemeldet
 
@@ -58,7 +58,7 @@ Jeden Vorschlag übernimmst du per Klick, oder du ziehst im Diagramm einen eigen
 
 Für lange Aktivitäten lässt sich das Diagramm zoomen, ohne dabei etwas auszuwählen: Mausrad, die Knöpfe − / + und die Übersichts-Leiste unter dem Diagramm (Klick oder Ziehen verschiebt den Ausschnitt), Doppelklick zeigt wieder alles. „Auf Auswahl zoomen" vergrößert einen markierten Bereich. Lücken über einer Minute (Pausen) lassen sich mit „Pausen ausblenden“ zu einem schmalen Streifen zusammenziehen – nur für die Anzeige, die Pause steht mit ihrer Dauer im Diagramm, an der FIT-Datei ändert sich nichts.
 
-Ergebnis ist eine neue FIT-Datei: geänderte Messpunkte, neu berechneter Ø- und Maximalpuls von Runden und Sitzung, Pulszonen neu (wenn die Datei welche hat). Kalorien bleiben wie aufgezeichnet.
+Ergebnis ist eine neue FIT-Datei: geänderte Messpunkte (Puls, Leistung, Trittfrequenz), neu berechnet Ø und Max von Puls, Leistung und Trittfrequenz je Runde und Sitzung, Pulszonen neu (wenn die Datei welche hat). Kalorien und Normalized Power bleiben wie aufgezeichnet.
 
 ### Datenschutz
 Alles läuft lokal im Browser. Es werden keine Dateien hochgeladen. Nur die Kartenkacheln kommen von OpenStreetMap.
@@ -94,11 +94,11 @@ One row per set or rest. Change the exercise (search all Garmin exercises, plus 
 Move transitions when you pressed for the next sport too early or too late. Each transition has a zoomed speed chart (coloured by part); click to set it, plus ±1/±10 s, a suggestion based on the largest change of speed, and the map. Unchanged parts stay as recorded; moved parts and their laps are recalculated from the data points.
 
 ### Clean up
-Heart-rate dropouts, a frozen reading or wrong values? The workshop shows the heart-rate trace (dashed: recorded, blue: corrected) and suggests suspicious spots:
+Heart-rate dropouts, a frozen reading or wrong values? The workshop shows the trace (dashed: recorded, blue: corrected) and suggests suspicious spots. If the file contains power or cadence, a channel switcher **Heart rate · Power · Cadence** appears above the chart – each trace with its own chart, findings and corrections:
 
-- **Impossible value** (below 30 or above 230 bpm)
-- **Spike**: deviates more than 30 bpm from the median of the 10 samples before and after (the same rule as OpenAthlete's "remove spikes")
-- **Heart rate frozen**: the same value for at least a minute
+- **Impossible value** (heart rate below 30 or above 230 bpm, power above 2500 W, cadence above 230 rpm)
+- **Spike**: deviates from the median of the 10 samples before and after – heart rate more than 30 bpm (the same rule as OpenAthlete's "remove spikes"), power 600 W, cadence 45 rpm; for power and cadence only values above count, 0 (coasting) is ignored
+- **Value frozen**: the same value for at least a minute (0 does not count for power and cadence – that is coasting)
 - **HR surge**: brief, fast rise far above the surroundings (median of the 90 s before/after) that drops back quickly – e.g. a strap losing contact. A sustained steep jump (≥ 3 bpm/s, ≥ 70 bpm above the surroundings, e.g. 230 bpm for two minutes) counts as well.
 - **Above max heart rate**: enter your max heart rate optionally, anything above is reported
 
@@ -106,7 +106,7 @@ Apply any suggestion with one click, or drag a range of your own in the chart (s
 
 For long activities the chart can be zoomed without selecting anything: mouse wheel, the − / + buttons and the overview bar below the chart (click or drag to move the window), double-click shows everything again. "Zoom to selection" enlarges a marked range. Gaps longer than a minute (pauses) can be collapsed into a thin strip with “Hide pauses” – display only: the pause is shown with its duration in the chart, the FIT file stays unchanged.
 
-The result is a new FIT file: changed samples, recalculated avg and max heart rate of laps and session, heart-rate zones recalculated (if the file has them). Calories stay as recorded.
+The result is a new FIT file: changed samples (heart rate, power, cadence), recalculated avg and max of heart rate, power and cadence per lap and session, heart-rate zones recalculated (if the file has them). Calories and normalized power stay as recorded.
 
 ### Privacy
 Everything runs locally in your browser. No files are uploaded. Only the map tiles are loaded from OpenStreetMap.

@@ -32,13 +32,27 @@ export function cleanFromFit(fit) {
   if (fi < 0) throw new Error("no-time");
   for (let i = fi - 1; i >= 0; i--) ts[i] = ts[i + 1] - 1;
   for (let i = fi + 1; i < ts.length; i++) if (ts[i] == null) ts[i] = ts[i - 1] + 1;
-  const recs = R.map((r, i) => ({ t: ts[i], hr: r.heartRate > 0 ? r.heartRate : null, d: r.distance ?? null }));
+  const recs = R.map((r, i) => ({ t: ts[i], hr: r.heartRate > 0 ? r.heartRate : null, d: r.distance ?? null, pow: Number.isFinite(r.power) ? r.power : null, cad: Number.isFinite(r.cadence) ? r.cadence : null }));
   return { recs, t0: recs[0].t, t1: recs.at(-1).t };
 }
 
 // Pause: Luecke zwischen zwei Messpunkten ab dieser Laenge; im Diagramm wird sie auf pauseW
 // Anzeige-Sekunden zusammengezogen (nur Anzeige, an den Daten aendert sich nichts).
 export const PAUSE_S = 60, PAUSE_W = 90;
+
+// Kanaele: Schluessel im Messpunkt, Einheit, Grenzen, Spitzen-Schwelle, Stillstand, FIT-Felder.
+// min/max = unmoegliche Werte; jump = Abweichung vom Median der Nachbarn (Spitze), dir "up" =
+// nur zu hohe Werte sind Spitzen (bei Leistung/Kadenz ist 0 = rollen/leerlauf normal);
+// flatMin = Werte darunter gelten nicht als "steht still".
+export const CHANNELS = {
+  hr:  { key: "hr",  unit: "bpm", def: [40, 200], min: HR_MIN, max: HR_MAX, jump: HR_JUMP, dir: "both", half: HR_HALF, flatS: HR_FLAT_S, flatMin: 0, surge: true, high: true,
+         field: "heartRate", avgField: "avgHeartRate", maxField: "maxHeartRate" },
+  pow: { key: "pow", unit: "W",   def: [0, 600],  min: 0, max: 2500, jump: 600, dir: "up", half: 10, flatS: 60, flatMin: 1, surge: false, high: false,
+         field: "power", avgField: "avgPower", maxField: "maxPower" },
+  cad: { key: "cad", unit: "rpm", def: [0, 120],  min: 0, max: 230, jump: 45, dir: "up", half: 10, flatS: 60, flatMin: 1, surge: false, high: false,
+         field: "cadence", avgField: "avgCadence", maxField: "maxCadence" },
+};
+export const CHANNEL_ORDER = ["hr", "pow", "cad"];
 
 /**
  * Anzeige-Achse: Messpunkte mit Anzeigezeit (disp), Luecken > pauseS und die Abschnitte (segs)
@@ -64,17 +78,19 @@ export function axisFromRecs(recs, { compress = false, pauseS = PAUSE_S, pauseW 
         segD0 = d; segR0 = r.t;
       } else d = prevD + gap;
     }
-    if (compress) disp[i] = { t: d, hr: r.hr, d: r.d, br: i > 0 && r.t - prevReal > 30 };
+    if (compress) disp[i] = { ...r, t: d, br: i > 0 && r.t - prevReal > 30 };
     prevReal = r.t; prevD = d;
   }
   segs.push({ d0: segD0, r0: segR0, len: prevD - segD0 });
   return { disp, gaps, segs };
 }
 
-/** Wirksame Werte: recs mit allen ops in Reihenfolge angewandt (null = kein Wert). */
-export function applyOps(recs, ops) {
-  const eff = recs.map((r) => r.hr);
+/** Wirksame Werte eines Kanals ("hr" | "pow" | "cad"): recs mit den ops dieses Kanals (null = kein Wert). */
+export function applyOps(recs, ops, ch = "hr") {
+  const spec = CHANNELS[ch] ?? CHANNELS.hr;
+  const eff = recs.map((r) => r[spec.key] ?? null);
   for (const op of ops) {
+    if ((op.ch ?? "hr") !== ch) continue;
     const a = Math.max(0, Math.floor(op.a)), b = Math.min(eff.length - 1, Math.floor(op.b));
     if (!(b >= a)) continue;
     if (op.mode === "invalid") { for (let i = a; i <= b; i++) eff[i] = null; continue; }
@@ -104,12 +120,13 @@ const median = (v) => {
 };
 
 /**
- * Auffaellige Stellen in den wirksamen Werten.
- * Liefert [{ kind: "range" | "spike" | "high" | "flat", a, b, action: "invalid" | "interp",
+ * Auffaellige Stellen in den wirksamen Werten eines Kanals (ch: "hr" | "pow" | "cad").
+ * Liefert [{ kind: "range" | "spike" | "surge" | "high" | "flat", a, b, action: "invalid" | "interp",
  *            t0, t1, n, min, max }], nach Zeit sortiert; ueberlappende Stellen nur einmal.
- * hrMax > 0: alles darueber wird als "high" gemeldet.
+ * hrMax > 0 (nur Puls): alles darueber wird als "high" gemeldet.
  */
-export function detect(recs, eff, { hrMax = 0 } = {}) {
+export function detect(recs, eff, { hrMax = 0, ch = "hr" } = {}) {
+  const spec = CHANNELS[ch] ?? CHANNELS.hr;
   const n = eff.length, out = [];
   const taken = new Uint8Array(n);
   const take = (f) => {
@@ -117,7 +134,7 @@ export function detect(recs, eff, { hrMax = 0 } = {}) {
     for (let i = f.a; i <= f.b; i++) taken[i] = 1;
     out.push(f);
   };
-  const ok = (v) => v != null && v >= HR_MIN && v <= HR_MAX;
+  const ok = (v) => v != null && v >= spec.min && v <= spec.max;
   // kein Lauf ueber eine Aufzeichnungsluecke hinweg
   const close = (a, b) => recs[b].t - recs[a].t <= 30;
 
@@ -133,19 +150,22 @@ export function detect(recs, eff, { hrMax = 0 } = {}) {
   // 2. Spitzen: Abweichung vom Median der Nachbarn (je 10 gueltige davor und danach),
   //    Nachbarn innerhalb 60 s; gibt es dort zu wenige (Aufzeichnungsluecke), zaehlen wie
   //    bei OpenAthlete die 10 gueltigen Nachbarn in der Liste, auch ueber die Luecke hinweg.
+  //    Bei Leistung/Kadenz zaehlen nur Werte > flatMin mit (0 = rollen/leerlauf verfaelscht sonst).
+  const nbOk = (v) => ok(v) && v > spec.flatMin;
   const flagged = new Uint8Array(n);
   for (let i = 0; i < n; i++) {
-    if (!ok(eff[i])) continue;
+    if (!nbOk(eff[i])) continue;
     const nb = [];
-    for (let j = i - 1; j >= 0 && nb.length < HR_HALF && recs[i].t - recs[j].t <= 60; j--) if (ok(eff[j])) nb.push(eff[j]);
-    for (let j = i + 1, k = 0; j < n && k < HR_HALF && recs[j].t - recs[i].t <= 60; j++) if (ok(eff[j])) { nb.push(eff[j]); k++; }
+    for (let j = i - 1; j >= 0 && nb.length < spec.half && recs[i].t - recs[j].t <= 60; j--) if (nbOk(eff[j])) nb.push(eff[j]);
+    for (let j = i + 1, k = 0; j < n && k < spec.half && recs[j].t - recs[i].t <= 60; j++) if (nbOk(eff[j])) { nb.push(eff[j]); k++; }
     if (nb.length < 4) {
       nb.length = 0;
-      for (let j = i - 1; j >= 0 && nb.length < HR_HALF; j--) if (ok(eff[j])) nb.push(eff[j]);
-      for (let j = i + 1, k = 0; j < n && k < HR_HALF; j++) if (ok(eff[j])) { nb.push(eff[j]); k++; }
+      for (let j = i - 1; j >= 0 && nb.length < spec.half; j--) if (nbOk(eff[j])) nb.push(eff[j]);
+      for (let j = i + 1, k = 0; j < n && k < spec.half; j++) if (nbOk(eff[j])) { nb.push(eff[j]); k++; }
     }
     if (nb.length < 4) continue;
-    if (Math.abs(eff[i] - median(nb)) > HR_JUMP) flagged[i] = 1;
+    const dev = eff[i] - median(nb);
+    if (spec.dir === "up" ? dev > spec.jump : Math.abs(dev) > spec.jump) flagged[i] = 1;
   }
   for (let i = 0; i < n;) {
     if (flagged[i]) {
@@ -155,7 +175,8 @@ export function detect(recs, eff, { hrMax = 0 } = {}) {
     } else i++;
   }
 
-  // 3. Puls-Sprung: kurzer, schneller Anstieg weit ueber die Umgebung, schnell wieder unten
+  // 3. Puls-Sprung (nur Puls): kurzer, schneller Anstieg weit ueber die Umgebung, schnell wieder unten
+  if (spec.surge) {
   const baseAt = (i) => {
     const t = recs[i].t, vals = [];
     for (let j = i - 1; j >= 0 && t - recs[j].t <= HR_SURGE.win; j--) if (t - recs[j].t >= HR_SURGE.gap && ok(eff[j])) vals.push(eff[j]);
@@ -191,9 +212,10 @@ export function detect(recs, eff, { hrMax = 0 } = {}) {
     for (let k = a; k <= j; k++) seen[k] = 1;
     i = j;
   }
+  }
 
-  // 4. ueber Maximalpuls (nur wenn einer gesetzt ist)
-  if (hrMax > 0) {
+  // 4. ueber Maximalpuls (nur Puls, und nur wenn einer gesetzt ist)
+  if (spec.high && hrMax > 0) {
     for (let i = 0; i < n;) {
       if (eff[i] != null && eff[i] > hrMax) {
         let j = i; while (j + 1 < n && eff[j + 1] != null && eff[j + 1] > hrMax && close(j, j + 1)) j++;
@@ -203,12 +225,12 @@ export function detect(recs, eff, { hrMax = 0 } = {}) {
     }
   }
 
-  // 5. Stillstand: derselbe Wert ueber laengere Zeit
+  // 5. Stillstand: derselbe Wert ueber laengere Zeit (0/kleine Werte zaehlen nicht: Rollen, Leerlauf)
   for (let i = 0; i < n;) {
     const v = eff[i];
-    if (v == null) { i++; continue; }
+    if (v == null || v <= spec.flatMin) { i++; continue; }
     let j = i; while (j + 1 < n && eff[j + 1] === v && close(j, j + 1)) j++;
-    if (recs[j].t - recs[i].t >= HR_FLAT_S) take({ kind: "flat", a: i, b: j, action: "invalid" });
+    if (recs[j].t - recs[i].t >= spec.flatS) take({ kind: "flat", a: i, b: j, action: "invalid" });
     i = j + 1;
   }
 
@@ -278,35 +300,48 @@ export function zoneTimes(recs, eff, a, b, bounds) {
 }
 
 /**
- * Baut die Nachrichtenliste der neuen FIT-Datei: Messpunkte mit den wirksamen Werten
- * (fehlender Wert = Feld weggelassen), Ø- und Maximalpuls von Runden und Sitzungen neu,
- * Pulszonen neu (falls die Datei welche hat). Alles andere bleibt wie aufgezeichnet.
+ * Baut die Nachrichtenliste der neuen FIT-Datei: Messpunkte mit den wirksamen Werten je Kanal
+ * (fehlender Wert = Feld weggelassen), Ø/Max von Runden und Sitzungen neu, Pulszonen neu
+ * (falls die Datei welche hat). Alles andere bleibt wie aufgezeichnet.
+ * ops: [{ ch?, a, b, mode, value? }] – ohne ch gilt "hr".
  */
-export function buildClean(fit, recs, eff, { markNew = true } = {}) {
+export function buildClean(fit, recs, ops, { markNew = true } = {}) {
   const S0 = fit.by.sessionMesgs ?? [], L0 = fit.by.lapMesgs ?? [];
+  const effs = {}, orig = {}, dirty = {};
+  for (const ch of CHANNEL_ORDER) {
+    const spec = CHANNELS[ch];
+    orig[ch] = recs.map((r) => r[spec.key] ?? null);
+    effs[ch] = applyOps(recs, ops, ch);
+    dirty[ch] = effs[ch].some((v, i) => v !== orig[ch][i]);
+  }
   const win = (o) => {
     if (!o.startTime) return null;
     const a = sec(o.startTime);
     return [a, a + (o.totalElapsedTime ?? o.totalTimerTime ?? 0)];
   };
-  const zones = (o, a, b) =>
-    Array.isArray(o.timeInHrZone) && Array.isArray(o.hrZoneHighBoundary) && o.hrZoneHighBoundary.length
-      ? zoneTimes(recs, eff, a, b, o.hrZoneHighBoundary) : o.timeInHrZone;
 
   const fix = (o) => {
     const w = win(o);
     if (!w) return { ...o };
-    // Nur neu rechnen, wenn in diesem Zeitfenster wirklich ein Wert geaendert wurde
-    let touched = false;
-    for (let i = 0; i < recs.length && !touched; i++)
-      if (eff[i] !== recs[i].hr && recs[i].t >= w[0] && recs[i].t <= w[1]) touched = true;
-    if (!touched) return { ...o };
-    const st = windowStats(recs, eff, w[0], w[1]);
     const m = { ...o };
-    if (st) { m.avgHeartRate = st.avg; m.maxHeartRate = st.max; }
-    else { delete m.avgHeartRate; delete m.maxHeartRate; }
-    if (Array.isArray(o.timeInHrZone)) m.timeInHrZone = zones(o, w[0], w[1]);
-    return m;
+    let touched = false;
+    for (const ch of CHANNEL_ORDER) {
+      if (!dirty[ch]) continue;
+      const spec = CHANNELS[ch];
+      // Nur neu rechnen, wenn in diesem Zeitfenster wirklich ein Wert geaendert wurde
+      let any = false;
+      for (let i = 0; i < recs.length; i++) {
+        if (recs[i].t >= w[0] && recs[i].t <= w[1] && effs[ch][i] !== orig[ch][i]) { any = true; break; }
+      }
+      if (!any) continue;
+      touched = true;
+      const st = windowStats(recs, effs[ch], w[0], w[1]);
+      if (st) { m[spec.avgField] = st.avg; m[spec.maxField] = st.max; }
+      else { delete m[spec.avgField]; delete m[spec.maxField]; }
+      if (ch === "hr" && Array.isArray(o.timeInHrZone) && Array.isArray(o.hrZoneHighBoundary) && o.hrZoneHighBoundary.length)
+        m.timeInHrZone = zoneTimes(recs, effs.hr, w[0], w[1], o.hrZoneHighBoundary);
+    }
+    return touched ? m : { ...o };
   };
   const sessions = S0.map(fix), laps = L0.map(fix);
 
@@ -315,11 +350,15 @@ export function buildClean(fit, recs, eff, { markNew = true } = {}) {
   for (const x of fit.list) {
     if (x.name === "record") {
       const i = k++;
-      const v = eff[i];
-      if (v === recs[i].hr) { list.push(x); continue; }
-      const m = { ...x.m };
-      if (v == null) delete m.heartRate; else m.heartRate = Math.round(v);
-      list.push({ ...x, m });
+      let m = null;
+      for (const ch of CHANNEL_ORDER) {
+        if (!dirty[ch]) continue;
+        const spec = CHANNELS[ch], v = effs[ch][i];
+        if (v === orig[ch][i]) continue;
+        if (!m) m = { ...x.m };
+        if (v == null) delete m[spec.field]; else m[spec.field] = Math.round(v);
+      }
+      list.push(m ? { ...x, m } : x);
       continue;
     }
     if (x.name === "session") { list.push({ ...x, m: sessions[si++] ?? x.m }); continue; }
