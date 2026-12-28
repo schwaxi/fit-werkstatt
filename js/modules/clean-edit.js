@@ -32,7 +32,7 @@ export function cleanFromFit(fit) {
   if (fi < 0) throw new Error("no-time");
   for (let i = fi - 1; i >= 0; i--) ts[i] = ts[i + 1] - 1;
   for (let i = fi + 1; i < ts.length; i++) if (ts[i] == null) ts[i] = ts[i - 1] + 1;
-  const recs = R.map((r, i) => ({ t: ts[i], hr: r.heartRate > 0 ? r.heartRate : null, d: r.distance ?? null, pow: Number.isFinite(r.power) ? r.power : null, cad: Number.isFinite(r.cadence) ? r.cadence : null, alt: Number.isFinite(r.enhancedAltitude) ? r.enhancedAltitude : Number.isFinite(r.altitude) ? r.altitude : null }));
+  const recs = R.map((r, i) => ({ t: ts[i], hr: r.heartRate > 0 ? r.heartRate : null, d: r.distance ?? null, pow: Number.isFinite(r.power) ? r.power : null, cad: Number.isFinite(r.cadence) ? r.cadence : null, alt: Number.isFinite(r.enhancedAltitude) ? r.enhancedAltitude : Number.isFinite(r.altitude) ? r.altitude : null, spd: Number.isFinite(r.enhancedSpeed) ? Math.round(r.enhancedSpeed * 36) / 10 : Number.isFinite(r.speed) ? Math.round(r.speed * 36) / 10 : null }));
   return { recs, t0: recs[0].t, t1: recs.at(-1).t };
 }
 
@@ -54,8 +54,11 @@ export const CHANNELS = {
   alt: { key: "alt", unit: "m",   def: [0, 800],  min: -500, max: 9000, jump: 30, dir: "both", half: 10, flatS: 0, flatMin: -1000, surge: false, high: false, smooth: true,
          field: "altitude", fieldE: "enhancedAltitude", avgField: "avgAltitude", maxField: "maxAltitude", minField: "minAltitude",
          avgFieldE: "enhancedAvgAltitude", maxFieldE: "enhancedMaxAltitude", minFieldE: "enhancedMinAltitude" },
+  // Geschwindigkeit in km/h (im FIT in m/s); Schwelle 29 km/h = 8 m/s Abweichung vom Median
+  spd: { key: "spd", unit: "km/h", def: [0, 60],  min: 0, max: 108, jump: 29, dir: "both", half: 10, flatS: 60, flatMin: 2, surge: false, high: false,
+         field: "speed", fieldE: "enhancedSpeed", avgField: "avgSpeed", maxField: "maxSpeed", avgFieldE: "enhancedAvgSpeed", maxFieldE: "enhancedMaxSpeed" },
 };
-export const CHANNEL_ORDER = ["hr", "pow", "cad", "alt"];
+export const CHANNEL_ORDER = ["hr", "pow", "cad", "alt", "spd"];
 
 /**
  * Anzeige-Achse: Messpunkte mit Anzeigezeit (disp), Luecken > pauseS und die Abschnitte (segs)
@@ -98,7 +101,7 @@ export function applyOps(recs, ops, ch = "hr") {
     if (!(b >= a)) continue;
     if (op.mode === "invalid") { for (let i = a; i <= b; i++) eff[i] = null; continue; }
     if (op.mode === "set") {
-      const v = Math.round(Number(op.value));
+      const v = rd(spec, Number(op.value));
       for (let i = a; i <= b; i++) eff[i] = Number.isFinite(v) ? v : null;
       continue;
     }
@@ -130,8 +133,8 @@ export function applyOps(recs, ops, ch = "hr") {
   return eff;
 }
 
-// Rundung je Kanal: Hoehe auf 0,1 m, sonst ganze Zahlen
-const rd = (spec, x) => (spec.key === "alt" ? Math.round(x * 10) / 10 : Math.round(x));
+// Rundung je Kanal: Hoehe und Tempo auf 0,1, sonst ganze Zahlen
+const rd = (spec, x) => (spec.key === "alt" || spec.key === "spd" ? Math.round(x * 10) / 10 : Math.round(x));
 
 const median = (v) => {
   if (!v.length) return 0;
@@ -335,13 +338,14 @@ export function buildClean(fit, recs, ops, { markNew = true } = {}) {
     effs[ch] = applyOps(recs, ops, ch);
     dirty[ch] = effs[ch].some((v, i) => v !== orig[ch][i]);
   }
-  // Hoehe: neuere Dateien fuehren enhancedAltitude / enhanced*Altitude, aeltere altitude / *Altitude
+  // Hoehe/Tempo: neuere Dateien fuehren enhanced*-Felder, aeltere die einfachen
   const altE = (fit.by.recordMesgs ?? []).some((r) => r.enhancedAltitude !== undefined);
+  const spdE = (fit.by.recordMesgs ?? []).some((r) => r.enhancedSpeed !== undefined);
   const nm = (ch) => {
     const s = CHANNELS[ch];
-    if (ch === "alt") return altE ? { field: s.fieldE, avg: s.avgFieldE, max: s.maxFieldE, min: s.minFieldE }
+    const e = ch === "alt" ? altE : ch === "spd" ? spdE : false;
+    return e ? { field: s.fieldE, avg: s.avgFieldE, max: s.maxFieldE, min: s.minFieldE }
       : { field: s.field, avg: s.avgField, max: s.maxField, min: s.minField };
-    return { field: s.field, avg: s.avgField, max: s.maxField };
   };
   const win = (o) => {
     if (!o.startTime) return null;
@@ -366,8 +370,10 @@ export function buildClean(fit, recs, ops, { markNew = true } = {}) {
       touched = true;
       const st = windowStats(recs, effs[ch], w[0], w[1]);
       const n2 = nm(ch);
+      // Tempo fuehren wir in km/h, im FIT stehen Geschwindigkeiten in m/s
+      const conv = ch === "spd" ? (x) => Math.round((x / 3.6) * 1000) / 1000 : (x) => x;
       if (st) {
-        m[n2.avg] = st.avg; m[n2.max] = st.max;
+        m[n2.avg] = conv(st.avg); m[n2.max] = conv(st.max);
         if (n2.min && st.min != null) m[n2.min] = st.min;
       } else { delete m[n2.avg]; delete m[n2.max]; if (n2.min) delete m[n2.min]; }
       if (ch === "hr" && Array.isArray(o.timeInHrZone) && Array.isArray(o.hrZoneHighBoundary) && o.hrZoneHighBoundary.length)
@@ -388,7 +394,10 @@ export function buildClean(fit, recs, ops, { markNew = true } = {}) {
         const v = effs[ch][i], fld = nm(ch).field;
         if (v === orig[ch][i]) continue;
         if (!m) m = { ...x.m };
-        if (v == null) delete m[fld]; else m[fld] = ch === "alt" ? Math.round(v * 10) / 10 : Math.round(v);
+        if (v == null) delete m[fld];
+        else if (ch === "alt") m[fld] = Math.round(v * 10) / 10;
+        else if (ch === "spd") m[fld] = Math.round((v / 3.6) * 1000) / 1000; // FIT speichert m/s
+        else m[fld] = Math.round(v);
       }
       list.push(m ? { ...x, m } : x);
       continue;

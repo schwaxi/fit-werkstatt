@@ -5,7 +5,7 @@ import { t, getLang, onLang } from "../i18n.js";
 import { readFit, writeFit } from "../fit-io.js";
 import { cleanFromFit, applyOps, detect, stats, rangeOf, buildClean, axisFromRecs, CHANNELS, CHANNEL_ORDER } from "./clean-edit.js";
 
-const C = { fit: null, name: "", recs: null, t0: 0, t1: 0, ops: [], sel: null, hrMax: 0, markNew: true, setVal: "", drag: null, view: null, dragView: false, compress: true, disp: null, dispGaps: [], dispSegs: [], channel: "hr", avail: ["hr"] };
+const C = { fit: null, name: "", recs: null, t0: 0, t1: 0, ops: [], sel: null, hrMax: 0, markNew: true, setVal: "", drag: null, view: null, dragView: false, compress: true, disp: null, dispGaps: [], dispSegs: [], channel: "hr", avail: ["hr"], sport: "" };
 const $ = (s, r = document) => r.querySelector(s);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const loc = () => (getLang() === "de" ? "de-AT" : "en-GB");
@@ -16,6 +16,20 @@ const hms = (s) => {
   return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(x).padStart(2, "0");
 };
 const num = (v) => (v == null ? t("none") : String(v));
+// Geschwindigkeit: bei Laeufen in Tempo (min/km), sonst km/h
+const isPace = (c = C.channel) => c === "spd" && C.sport === "running";
+const paceStr = (sec) => {
+  if (!(sec > 0) || !Number.isFinite(sec)) return "–";
+  let m = Math.floor(sec / 60), s = Math.round(sec % 60);
+  if (s === 60) { m++; s = 0; }
+  return m + ":" + String(s).padStart(2, "0");
+};
+const spdShort = (v) => (v == null ? "–" : isPace() ? (v > 0.5 ? paceStr(3600 / v) : "–") : v.toFixed(1));
+const spdTxt = (v) => (v == null ? t("none") : isPace() ? spdShort(v) + " /km" : v.toFixed(1) + " km/h");
+const valTxt = (v, c = C.channel) => (c === "spd" ? spdTxt(v) : num(v));
+const chLabel = (c) => t(c === "spd" && C.sport === "running" ? "clChPace" : "clCh_" + c);
+const chAvgLabel = (c) => t(c === "spd" && C.sport === "running" ? "clChAvgPace" : "clChAvg_" + c);
+const chMaxLabel = (c) => t(c === "spd" && C.sport === "running" ? "clChMaxPace" : "clChMax_" + c);
 // Maximalpuls einmal eintragen, dann fuer die naechste Datei merken
 const HRMAX_KEY = "fw-clean-hrMax";
 const storedHrMax = () => { try { return Math.max(0, Math.min(240, Math.round(Number(localStorage.getItem(HRMAX_KEY)) || 0))); } catch { return 0; } };
@@ -71,6 +85,7 @@ async function load(file) {
     buildAxis();
     C.avail = channelsOf(C.recs);
     C.channel = C.avail[0];
+    C.sport = String(fit.by.sessionMesgs?.[0]?.sport ?? "").toLowerCase();
     const st = $(".drop-state", $("#drop-clean")); st.removeAttribute("data-i18n");
     st.textContent = "✓ " + file.name; $("#drop-clean").classList.add("done");
     $("#clean-work").hidden = false;
@@ -100,7 +115,16 @@ function doAction(a) {
   if (a === "smooth") { if (spec.smooth) push({ ch: C.channel, a: sr.a, b: sr.b, mode: "smooth", win: 15 }); return; }
   if (a === "invalid" || a === "interp") push(op);
   else if (a === "set") {
-    const v = Math.round(Number($("#cl-val").value));
+    const raw = String($("#cl-val").value).trim();
+    if (!raw) return;
+    let v = Number(raw);
+    // Tempo-Eingabe wie 5:30 (min/km) wird in km/h umgerechnet
+    if (spec.key === "spd" && raw.includes(":")) {
+      const [m, s] = raw.split(":").map(Number);
+      const sec = m * 60 + s;
+      if (sec > 0) v = 3600 / sec;
+    }
+    v = spec.key === "spd" ? Math.round(v * 10) / 10 : Math.round(v);
     if (Number.isFinite(v) && v >= spec.min && v <= spec.max) push({ ...op, mode: "set", value: v });
   }
 }
@@ -392,8 +416,8 @@ function render() {
   const tiles = [
     [t("clDate"), esc(date)],
     [t("clTime"), s0.totalTimerTime != null ? hms(s0.totalTimerTime) : t("none")],
-    [t("clChAvg_" + ch), num(after.avg)],
-    [t("clChMax_" + ch), num(after.max)],
+    [chAvgLabel(ch), valTxt(after.avg)],
+    [chMaxLabel(ch), valTxt(after.max)],
     [t("clSamples"), `${after.n} / ${recs.length}`],
     [t("clFindings"), String(findings.length)],
   ];
@@ -405,7 +429,8 @@ function render() {
 
   const findHtml = findings.map((f, k) => {
     const vals = eff.slice(f.a, f.b + 1);
-    const seq = vals.length <= 8 ? vals.join(" → ") + " " + spec.unit : `${f.min}–${f.max} ${spec.unit}`;
+    const unitTxt = ch === "spd" ? (isPace() ? "/km" : "km/h") : spec.unit;
+    const seq = vals.length <= 8 ? vals.map((v) => (ch === "spd" ? spdShort(v) : v)).join(" → ") + " " + unitTxt : `${ch === "spd" ? spdShort(f.min) : f.min}–${ch === "spd" ? spdShort(f.max) : f.max} ${unitTxt}`;
     const durTxt = hms(Math.max(1, Math.round(f.t1 - f.t0 + 1)));
     const actTxt = f.action === "interp" ? t("clAct_interp") : t("clAct_invalid");
     return `<div class="seg-row cl-find">
@@ -424,8 +449,8 @@ function render() {
   const opsHtml = C.ops.length
     ? `<ul class="cl-ops">${C.ops.map((op, i) => {
         const a = recs[Math.max(0, Math.min(recs.length - 1, op.a))], b = recs[Math.min(recs.length - 1, op.b)];
-        const label = op.mode === "invalid" ? t("clOp_invalid") : op.mode === "interp" ? t("clOp_interp") : op.mode === "smooth" ? t("clOp_smooth") : t("clOp_set", { v: op.value });
-        return `<li><span><i class="cl-opch">${esc(t("clCh_" + (op.ch ?? "hr")))}</i> ${clock(a.t)}–${clock(b.t)} · ${esc(label)}</span><button class="mini" data-unop="${i}" title="${esc(t("clRemove"))}">✕</button></li>`;
+        const label = op.mode === "invalid" ? t("clOp_invalid") : op.mode === "interp" ? t("clOp_interp") : op.mode === "smooth" ? t("clOp_smooth") : t("clOp_set", { v: valTxt(op.value, op.ch ?? "hr") });
+        return `<li><span><i class="cl-opch">${esc(chLabel(op.ch ?? "hr"))}</i> ${clock(a.t)}–${clock(b.t)} · ${esc(label)}</span><button class="mini" data-unop="${i}" title="${esc(t("clRemove"))}">✕</button></li>`;
       }).join("")}</ul>`
     : `<p class="note">${esc(t("clNoApplied"))}</p>`;
 
@@ -437,8 +462,8 @@ function render() {
     <div class="sw-grid">
       <div class="cl-main">
         <div class="card">
-          <h2>${esc(t("clCh_" + ch))}</h2>
-          ${C.avail.length > 1 ? `<div class="cl-chans">${C.avail.map((c) => `<button class="cl-chan${c === ch ? " on" : ""}" data-ch="${c}">${esc(t("clCh_" + c))}</button>`).join("")}</div>` : ""}
+          <h2>${esc(chLabel(ch))}</h2>
+          ${C.avail.length > 1 ? `<div class="cl-chans">${C.avail.map((c) => `<button class="cl-chan${c === ch ? " on" : ""}" data-ch="${c}">${esc(chLabel(c))}</button>`).join("")}</div>` : ""}
           <div class="legend">
             <span><i style="background:#1f6fd1"></i>${esc(t("clNow"))}</span>
             <span><i style="background:#c0392b;opacity:.55"></i>${esc(t("clOrig"))}</span>
@@ -470,7 +495,7 @@ function render() {
           </div>
           ${spec.smooth ? `<div class="sw-row"><button class="btn2" data-a="smooth" ${sr ? "" : "disabled"}>≈ ${esc(t("clSmooth"))}</button></div>` : ""}
           <div class="sw-row">
-            <input id="cl-val" type="number" min="${spec.min}" max="${spec.max}" step="1" placeholder="${esc(spec.unit)}" value="${esc(C.setVal)}">
+            <input id="cl-val" type="${ch === "spd" ? "text" : "number"}" ${ch === "spd" ? "" : `min="${spec.min}" max="${spec.max}"`} step="1" placeholder="${esc(ch === "spd" ? "km/h · 5:30" : spec.unit)}" value="${esc(C.setVal)}">
             <button class="btn2" data-a="set" ${sr ? "" : "disabled"}>${esc(t("clSetValue"))}</button>
           </div>
           ${sr ? nudgeRow("a") + nudgeRow("b") : ""}
@@ -491,8 +516,8 @@ function render() {
           <h3>${esc(t("result"))}</h3>
           <table class="res">
             <tr><th></th><th>${esc(t("before"))}</th><th>${esc(t("after"))}</th></tr>
-            <tr><td>${esc(t("clChAvg_" + ch))}</td><td>${num(before.avg)}</td><td class="new">${num(after.avg)}</td></tr>
-            <tr><td>${esc(t("clChMax_" + ch))}</td><td>${num(before.max)}</td><td class="new">${num(after.max)}</td></tr>
+            <tr><td>${esc(chAvgLabel(ch))}</td><td>${valTxt(before.avg)}</td><td class="new">${valTxt(after.avg)}</td></tr>
+            <tr><td>${esc(chMaxLabel(ch))}</td><td>${valTxt(before.max)}</td><td class="new">${valTxt(after.max)}</td></tr>
             <tr><td>${esc(t("clValid"))}</td><td>${before.n}</td><td class="new">${after.n}</td></tr>
           </table>
           <label class="opt"><input type="checkbox" id="cl-new" ${C.markNew ? "checked" : ""}> ${esc(t("optNew"))}</label>

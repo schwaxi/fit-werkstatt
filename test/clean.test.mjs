@@ -82,7 +82,7 @@ assert.equal(ax.disp[3].br, true); assert.equal(ax.disp[2].br, false); assert.eq
 
 // ---- Kanaele: Leistung und Trittfrequenz
 const altv = (n, v) => Array.from({ length: n }, (_, i) => v + (i % 2));
-const mkCh = (vals, ch) => vals.map((v, i) => ({ t: 1700000000 + i, hr: ch === "hr" ? v : null, pow: ch === "pow" ? v : null, cad: ch === "cad" ? v : null, alt: ch === "alt" ? v : null, d: null }));
+const mkCh = (vals, ch) => vals.map((v, i) => ({ t: 1700000000 + i, hr: ch === "hr" ? v : null, pow: ch === "pow" ? v : null, cad: ch === "cad" ? v : null, alt: ch === "alt" ? v : null, spd: ch === "spd" ? v : null, d: null }));
 // Leistung: Spitze mitten in gleichmaessigem Treten
 const pw = [...altv(60, 240), 1500, ...altv(60, 240)];
 const fp = detect(mkCh(pw, "pow"), pw, { ch: "pow" });
@@ -118,6 +118,18 @@ const noisy = [...Array(40).fill(200), 208, 192, 209, 191, 208, 192, 209, 191, 2
 const esm = applyOps(mkCh(noisy, "alt"), [{ ch: "alt", a: 40, b: 49, mode: "smooth", win: 15 }], "alt");
 assert.ok(esm.slice(40, 50).every((v) => Math.abs(v - 200) < 5), "geglaettet: " + esm.slice(40, 50).join(","));
 assert.equal(esm[39], 200); assert.equal(esm[50], 200);
+// Geschwindigkeit (km/h): Spitze, unmoeglich, Stillstand; 0 km/h ist Stehen (kein Stillstand)
+const sv = [...altv(60, 30), 90, ...altv(60, 30)];
+const fsp = detect(mkCh(sv, "spd"), sv, { ch: "spd" });
+assert.ok(fsp.some((x) => x.kind === "spike" && x.max === 90), "Tempospitze: " + JSON.stringify(fsp));
+const esp = applyOps(mkCh(sv, "spd"), [{ ch: "spd", a: fsp[0].a, b: fsp[0].b, mode: "interp" }], "spd");
+assert.ok(Math.abs(esp[60] - 30.5) < 1, "interpoliert: " + esp[60]);
+const sv2 = [...altv(30, 30), ...Array(5).fill(150), ...altv(30, 30)];
+assert.ok(detect(mkCh(sv2, "spd"), sv2, { ch: "spd" }).some((x) => x.kind === "range"));
+const sf = [...altv(20, 30), ...Array(70).fill(30), ...altv(20, 30)];
+assert.ok(detect(mkCh(sf, "spd"), sf, { ch: "spd" }).some((x) => x.kind === "flat"));
+const sz = [...altv(20, 30), ...Array(70).fill(0), ...altv(20, 30)];
+assert.ok(!detect(mkCh(sz, "spd"), sz, { ch: "spd" }).some((x) => x.kind === "flat"), "0 km/h ist kein Stillstand");
 
 const [file, out] = process.argv.slice(2);
 if (!file) { console.log("Regeln getestet (ohne FIT-Datei)."); process.exit(0); }
@@ -191,9 +203,12 @@ console.log("60 Messpunkte ungueltig:", before.avg + "/" + before.max, "->", st2
 // Wert setzen
 const eff3 = applyOps(recs, [{ a: someA, b: someA + 9, mode: "set", value: 150 }]);
 for (let i = someA; i <= someA + 9; i++) assert.equal(eff3[i], 150);
-// Leistung/Trittfrequenz/Hoehe schreiben, falls die Datei sie hat
+// Leistung/Trittfrequenz/Hoehe/Geschwindigkeit schreiben, falls die Datei sie hat
 const altE = fit.by.recordMesgs.some((r) => r.enhancedAltitude !== undefined);
-for (const [ch, field, avgF] of [["pow", "power", "avgPower"], ["cad", "cadence", "avgCadence"], ["alt", altE ? "enhancedAltitude" : "altitude", altE ? "enhancedAvgAltitude" : "avgAltitude"]]) {
+const spdE = fit.by.recordMesgs.some((r) => r.enhancedSpeed !== undefined);
+for (const [ch, field, avgF] of [["pow", "power", "avgPower"], ["cad", "cadence", "avgCadence"],
+  ["alt", altE ? "enhancedAltitude" : "altitude", altE ? "enhancedAvgAltitude" : "avgAltitude"],
+  ["spd", spdE ? "enhancedSpeed" : "speed", spdE ? "enhancedAvgSpeed" : "avgSpeed"]]) {
   const ov = recs.map((r) => r[ch] ?? null);
   const nValid = ov.filter((v) => v != null).length;
   if (nValid < 50) continue;
@@ -204,8 +219,11 @@ for (const [ch, field, avgF] of [["pow", "power", "avgPower"], ["cad", "cadence"
   assert.equal(backc.errors.length, 0);
   assert.equal(backc.by.recordMesgs[someA][field], undefined, ch + " entfernt");
   const lv = backc.by.recordMesgs.map((r) => r[field] ?? null);
-  for (let i = 0; i < recs.length; i++) if (i < someA || i > someB) assert.equal(lv[i], ov[i], ch + " @" + i + " unveraendert");
+  // recs fuehrt Tempo in km/h, FIT in m/s -> fuer den Vergleich zurueckrechnen
+  const same = (a, b) => a == null || b == null ? a == null && b == null : (ch === "spd" ? Math.abs(a - Math.round(b * 36) / 10) < 0.05 : a === b);
+  for (let i = 0; i < recs.length; i++) if (i < someA || i > someB) assert.ok(same(ov[i], lv[i]), ch + " @" + i + " unveraendert");
   if (avgF in (fit.by.lapMesgs[0] ?? {})) assert.equal(typeof backc.by.lapMesgs[0][avgF], "number");
+  if (ch === "spd") assert.ok(backc.by.lapMesgs[0][avgF] > 0 && backc.by.lapMesgs[0][avgF] < 30, "Lap-Tempo in m/s: " + backc.by.lapMesgs[0][avgF]);
   console.log(`  ${ch}: ${nValid} Werte, ${someB - someA + 1} Punkte ungueltig -> Ø ${stc.avg}, max ${stc.max}`);
 }
 
