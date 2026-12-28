@@ -32,7 +32,7 @@ export function cleanFromFit(fit) {
   if (fi < 0) throw new Error("no-time");
   for (let i = fi - 1; i >= 0; i--) ts[i] = ts[i + 1] - 1;
   for (let i = fi + 1; i < ts.length; i++) if (ts[i] == null) ts[i] = ts[i - 1] + 1;
-  const recs = R.map((r, i) => ({ t: ts[i], hr: r.heartRate > 0 ? r.heartRate : null, d: r.distance ?? null, pow: Number.isFinite(r.power) ? r.power : null, cad: Number.isFinite(r.cadence) ? r.cadence : null }));
+  const recs = R.map((r, i) => ({ t: ts[i], hr: r.heartRate > 0 ? r.heartRate : null, d: r.distance ?? null, pow: Number.isFinite(r.power) ? r.power : null, cad: Number.isFinite(r.cadence) ? r.cadence : null, alt: Number.isFinite(r.enhancedAltitude) ? r.enhancedAltitude : Number.isFinite(r.altitude) ? r.altitude : null }));
   return { recs, t0: recs[0].t, t1: recs.at(-1).t };
 }
 
@@ -51,8 +51,11 @@ export const CHANNELS = {
          field: "power", avgField: "avgPower", maxField: "maxPower" },
   cad: { key: "cad", unit: "rpm", def: [0, 120],  min: 0, max: 230, jump: 45, dir: "up", half: 10, flatS: 60, flatMin: 1, surge: false, high: false,
          field: "cadence", avgField: "avgCadence", maxField: "maxCadence" },
+  alt: { key: "alt", unit: "m",   def: [0, 800],  min: -500, max: 9000, jump: 30, dir: "both", half: 10, flatS: 0, flatMin: -1000, surge: false, high: false, smooth: true,
+         field: "altitude", fieldE: "enhancedAltitude", avgField: "avgAltitude", maxField: "maxAltitude", minField: "minAltitude",
+         avgFieldE: "enhancedAvgAltitude", maxFieldE: "enhancedMaxAltitude", minFieldE: "enhancedMinAltitude" },
 };
-export const CHANNEL_ORDER = ["hr", "pow", "cad"];
+export const CHANNEL_ORDER = ["hr", "pow", "cad", "alt"];
 
 /**
  * Anzeige-Achse: Messpunkte mit Anzeigezeit (disp), Luecken > pauseS und die Abschnitte (segs)
@@ -106,12 +109,29 @@ export function applyOps(recs, ops, ch = "hr") {
         if (i0 < 0 && i1 >= eff.length) eff[i] = null;
         else if (i0 < 0) eff[i] = eff[i1];
         else if (i1 >= eff.length) eff[i] = eff[i0];
-        else eff[i] = Math.round(eff[i0] + ((eff[i1] - eff[i0]) * (recs[i].t - recs[i0].t)) / ((recs[i1].t - recs[i0].t) || 1));
+        else eff[i] = rd(spec, eff[i0] + ((eff[i1] - eff[i0]) * (recs[i].t - recs[i0].t)) / ((recs[i1].t - recs[i0].t) || 1));
+      }
+      continue;
+    }
+    if (op.mode === "smooth") {
+      // gleitender Mittelwert ueber +-win Sekunden (Standard 15 s); Werte davor gelten als Quelle
+      const W = Number(op.win) > 0 ? Number(op.win) : 15;
+      const src = eff.slice();
+      for (let i = a; i <= b; i++) {
+        if (src[i] == null) continue;
+        const t = recs[i].t;
+        let sum = 0, k = 0;
+        for (let j = i; j >= 0 && t - recs[j].t <= W; j--) if (src[j] != null) { sum += src[j]; k++; }
+        for (let j = i + 1; j < eff.length && recs[j].t - t <= W; j++) if (src[j] != null) { sum += src[j]; k++; }
+        eff[i] = k ? rd(spec, sum / k) : src[i];
       }
     }
   }
   return eff;
 }
+
+// Rundung je Kanal: Hoehe auf 0,1 m, sonst ganze Zahlen
+const rd = (spec, x) => (spec.key === "alt" ? Math.round(x * 10) / 10 : Math.round(x));
 
 const median = (v) => {
   if (!v.length) return 0;
@@ -230,7 +250,7 @@ export function detect(recs, eff, { hrMax = 0, ch = "hr" } = {}) {
     const v = eff[i];
     if (v == null || v <= spec.flatMin) { i++; continue; }
     let j = i; while (j + 1 < n && eff[j + 1] === v && close(j, j + 1)) j++;
-    if (recs[j].t - recs[i].t >= spec.flatS) take({ kind: "flat", a: i, b: j, action: "invalid" });
+    if (spec.flatS > 0 && recs[j].t - recs[i].t >= spec.flatS) take({ kind: "flat", a: i, b: j, action: "invalid" });
     i = j + 1;
   }
 
@@ -269,7 +289,7 @@ export function rangeOf(recs, a, b) {
 
 /** Puls einer Runde oder Sitzung aus den wirksamen Werten (Zeitfenster a..b). */
 function windowStats(recs, eff, a, b) {
-  let sum = 0, w = 0, max = null;
+  let sum = 0, w = 0, max = null, min = null;
   for (let i = 0; i < recs.length; i++) {
     const v = eff[i];
     if (v == null) continue;
@@ -279,8 +299,9 @@ function windowStats(recs, eff, a, b) {
     const wt = Math.max(1, Math.min(dt, 10));
     sum += v * wt; w += wt;
     if (max == null || v > max) max = v;
+    if (min == null || v < min) min = v;
   }
-  return w ? { avg: Math.round(sum / w), max } : null;
+  return w ? { avg: Math.round(sum / w), max, min } : null;
 }
 
 /** Zeit in den Pulszonen (Sekunden je Zone) aus den wirksamen Werten; bounds = obere Grenzen. */
@@ -314,6 +335,14 @@ export function buildClean(fit, recs, ops, { markNew = true } = {}) {
     effs[ch] = applyOps(recs, ops, ch);
     dirty[ch] = effs[ch].some((v, i) => v !== orig[ch][i]);
   }
+  // Hoehe: neuere Dateien fuehren enhancedAltitude / enhanced*Altitude, aeltere altitude / *Altitude
+  const altE = (fit.by.recordMesgs ?? []).some((r) => r.enhancedAltitude !== undefined);
+  const nm = (ch) => {
+    const s = CHANNELS[ch];
+    if (ch === "alt") return altE ? { field: s.fieldE, avg: s.avgFieldE, max: s.maxFieldE, min: s.minFieldE }
+      : { field: s.field, avg: s.avgField, max: s.maxField, min: s.minField };
+    return { field: s.field, avg: s.avgField, max: s.maxField };
+  };
   const win = (o) => {
     if (!o.startTime) return null;
     const a = sec(o.startTime);
@@ -336,8 +365,11 @@ export function buildClean(fit, recs, ops, { markNew = true } = {}) {
       if (!any) continue;
       touched = true;
       const st = windowStats(recs, effs[ch], w[0], w[1]);
-      if (st) { m[spec.avgField] = st.avg; m[spec.maxField] = st.max; }
-      else { delete m[spec.avgField]; delete m[spec.maxField]; }
+      const n2 = nm(ch);
+      if (st) {
+        m[n2.avg] = st.avg; m[n2.max] = st.max;
+        if (n2.min && st.min != null) m[n2.min] = st.min;
+      } else { delete m[n2.avg]; delete m[n2.max]; if (n2.min) delete m[n2.min]; }
       if (ch === "hr" && Array.isArray(o.timeInHrZone) && Array.isArray(o.hrZoneHighBoundary) && o.hrZoneHighBoundary.length)
         m.timeInHrZone = zoneTimes(recs, effs.hr, w[0], w[1], o.hrZoneHighBoundary);
     }
@@ -353,10 +385,10 @@ export function buildClean(fit, recs, ops, { markNew = true } = {}) {
       let m = null;
       for (const ch of CHANNEL_ORDER) {
         if (!dirty[ch]) continue;
-        const spec = CHANNELS[ch], v = effs[ch][i];
+        const v = effs[ch][i], fld = nm(ch).field;
         if (v === orig[ch][i]) continue;
         if (!m) m = { ...x.m };
-        if (v == null) delete m[spec.field]; else m[spec.field] = Math.round(v);
+        if (v == null) delete m[fld]; else m[fld] = ch === "alt" ? Math.round(v * 10) / 10 : Math.round(v);
       }
       list.push(m ? { ...x, m } : x);
       continue;

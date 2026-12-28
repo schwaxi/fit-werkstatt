@@ -82,7 +82,7 @@ assert.equal(ax.disp[3].br, true); assert.equal(ax.disp[2].br, false); assert.eq
 
 // ---- Kanaele: Leistung und Trittfrequenz
 const altv = (n, v) => Array.from({ length: n }, (_, i) => v + (i % 2));
-const mkCh = (vals, ch) => vals.map((v, i) => ({ t: 1700000000 + i, hr: ch === "hr" ? v : null, pow: ch === "pow" ? v : null, cad: ch === "cad" ? v : null, d: null }));
+const mkCh = (vals, ch) => vals.map((v, i) => ({ t: 1700000000 + i, hr: ch === "hr" ? v : null, pow: ch === "pow" ? v : null, cad: ch === "cad" ? v : null, alt: ch === "alt" ? v : null, d: null }));
 // Leistung: Spitze mitten in gleichmaessigem Treten
 const pw = [...altv(60, 240), 1500, ...altv(60, 240)];
 const fp = detect(mkCh(pw, "pow"), pw, { ch: "pow" });
@@ -107,6 +107,17 @@ const opsMix = [{ ch: "pow", a: 0, b: 0, mode: "set", value: 111 }];
 assert.deepEqual(applyOps(recsMix, opsMix, "hr"), [100, 110]);
 assert.deepEqual(applyOps(recsMix, opsMix, "pow"), [111, 260]);
 assert.deepEqual(applyOps(recsMix, opsMix, "cad"), [80, 82]);
+// Hoehe: Spitze (> 30 m ueber Median) und Glaetten (15 s)
+const av = [...altv(60, 100), 160, ...altv(60, 100)];
+const fall = detect(mkCh(av, "alt"), av, { ch: "alt" });
+assert.ok(fall.some((x) => x.kind === "spike" && x.max === 160), "Hohenspitze: " + JSON.stringify(fall));
+const ealt = applyOps(mkCh(av, "alt"), [{ ch: "alt", a: fall[0].a, b: fall[0].b, mode: "interp" }], "alt");
+assert.ok(Math.abs(ealt[60] - 100.5) < 1, "interpoliert: " + ealt[60]);
+assert.equal(detect(mkCh(av, "alt"), ealt, { ch: "alt" }).length, 0);
+const noisy = [...Array(40).fill(200), 208, 192, 209, 191, 208, 192, 209, 191, 208, 192, ...Array(40).fill(200)];
+const esm = applyOps(mkCh(noisy, "alt"), [{ ch: "alt", a: 40, b: 49, mode: "smooth", win: 15 }], "alt");
+assert.ok(esm.slice(40, 50).every((v) => Math.abs(v - 200) < 5), "geglaettet: " + esm.slice(40, 50).join(","));
+assert.equal(esm[39], 200); assert.equal(esm[50], 200);
 
 const [file, out] = process.argv.slice(2);
 if (!file) { console.log("Regeln getestet (ohne FIT-Datei)."); process.exit(0); }
@@ -180,8 +191,9 @@ console.log("60 Messpunkte ungueltig:", before.avg + "/" + before.max, "->", st2
 // Wert setzen
 const eff3 = applyOps(recs, [{ a: someA, b: someA + 9, mode: "set", value: 150 }]);
 for (let i = someA; i <= someA + 9; i++) assert.equal(eff3[i], 150);
-// Leistung/Trittfrequenz schreiben, falls die Datei sie hat
-for (const [ch, field, avgF] of [["pow", "power", "avgPower"], ["cad", "cadence", "avgCadence"]]) {
+// Leistung/Trittfrequenz/Hoehe schreiben, falls die Datei sie hat
+const altE = fit.by.recordMesgs.some((r) => r.enhancedAltitude !== undefined);
+for (const [ch, field, avgF] of [["pow", "power", "avgPower"], ["cad", "cadence", "avgCadence"], ["alt", altE ? "enhancedAltitude" : "altitude", altE ? "enhancedAvgAltitude" : "avgAltitude"]]) {
   const ov = recs.map((r) => r[ch] ?? null);
   const nValid = ov.filter((v) => v != null).length;
   if (nValid < 50) continue;

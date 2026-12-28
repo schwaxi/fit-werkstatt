@@ -96,6 +96,8 @@ function doAction(a) {
   if (!sr) return;
   const spec = CHANNELS[C.channel];
   const op = { ch: C.channel, a: sr.a, b: sr.b, mode: a };
+  // Aktion "glätten" (nur Hoehe): gleitender Mittelwert 15 s ueber den gewählten Bereich
+  if (a === "smooth") { if (spec.smooth) push({ ch: C.channel, a: sr.a, b: sr.b, mode: "smooth", win: 15 }); return; }
   if (a === "invalid" || a === "interp") push(op);
   else if (a === "set") {
     const v = Math.round(Number($("#cl-val").value));
@@ -422,7 +424,7 @@ function render() {
   const opsHtml = C.ops.length
     ? `<ul class="cl-ops">${C.ops.map((op, i) => {
         const a = recs[Math.max(0, Math.min(recs.length - 1, op.a))], b = recs[Math.min(recs.length - 1, op.b)];
-        const label = op.mode === "invalid" ? t("clOp_invalid") : op.mode === "interp" ? t("clOp_interp") : t("clOp_set", { v: op.value });
+        const label = op.mode === "invalid" ? t("clOp_invalid") : op.mode === "interp" ? t("clOp_interp") : op.mode === "smooth" ? t("clOp_smooth") : t("clOp_set", { v: op.value });
         return `<li><span><i class="cl-opch">${esc(t("clCh_" + (op.ch ?? "hr")))}</i> ${clock(a.t)}–${clock(b.t)} · ${esc(label)}</span><button class="mini" data-unop="${i}" title="${esc(t("clRemove"))}">✕</button></li>`;
       }).join("")}</ul>`
     : `<p class="note">${esc(t("clNoApplied"))}</p>`;
@@ -466,6 +468,7 @@ function render() {
             <button class="btn2" data-a="invalid" ${sr ? "" : "disabled"}>✕ ${esc(t("clInvalid"))}</button>
             <button class="btn2" data-a="interp" ${sr ? "" : "disabled"}>〜 ${esc(t("clInterp"))}</button>
           </div>
+          ${spec.smooth ? `<div class="sw-row"><button class="btn2" data-a="smooth" ${sr ? "" : "disabled"}>≈ ${esc(t("clSmooth"))}</button></div>` : ""}
           <div class="sw-row">
             <input id="cl-val" type="number" min="${spec.min}" max="${spec.max}" step="1" placeholder="${esc(spec.unit)}" value="${esc(C.setVal)}">
             <button class="btn2" data-a="set" ${sr ? "" : "disabled"}>${esc(t("clSetValue"))}</button>
