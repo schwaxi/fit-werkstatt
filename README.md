@@ -56,7 +56,7 @@ Puls-Aussetzer, eine eingefrorene Anzeige oder falsche Werte? Die Werkstatt zeig
 
 Jeden Vorschlag übernimmst du per Klick, oder du ziehst im Diagramm einen eigenen Bereich (Anfang und Ende lassen sich in Sekundenschritten nachjustieren). Für einen Bereich gibt es: **ungültig setzen** (der Wert fehlt danach – eine Lücke statt eines erfundenen Werts), **interpolieren** oder einen **Wert vorgeben**. Alles lässt sich rückgängig machen (Strg+Z), die Übersicht zeigt vorher/nachher.
 
-Für lange Aktivitäten lässt sich das Diagramm zoomen, ohne dabei etwas auszuwählen: Mausrad, die Knöpfe − / + und die Übersichts-Leiste unter dem Diagramm (Klick oder Ziehen verschiebt den Ausschnitt), Doppelklick zeigt wieder alles. „Auf Auswahl zoomen" vergrößert einen markierten Bereich.
+Für lange Aktivitäten lässt sich das Diagramm zoomen, ohne dabei etwas auszuwählen: Mausrad, die Knöpfe − / + und die Übersichts-Leiste unter dem Diagramm (Klick oder Ziehen verschiebt den Ausschnitt), Doppelklick zeigt wieder alles. „Auf Auswahl zoomen" vergrößert einen markierten Bereich. Lücken über einer Minute (Pausen) lassen sich mit „Pausen ausblenden“ zu einem schmalen Streifen zusammenziehen – nur für die Anzeige, die Pause steht mit ihrer Dauer im Diagramm, an der FIT-Datei ändert sich nichts.
 
 Ergebnis ist eine neue FIT-Datei: geänderte Messpunkte, neu berechneter Ø- und Maximalpuls von Runden und Sitzung, Pulszonen neu (wenn die Datei welche hat). Kalorien bleiben wie aufgezeichnet.
 
@@ -104,7 +104,7 @@ Heart-rate dropouts, a frozen reading or wrong values? The workshop shows the he
 
 Apply any suggestion with one click, or drag a range of your own in the chart (start and end can be nudged in one-second steps). For a range you can **set invalid** (the value is missing afterwards – a gap instead of an invented value), **interpolate** or **set a value**. Everything can be undone (Ctrl+Z), the overview shows before/after.
 
-For long activities the chart can be zoomed without selecting anything: mouse wheel, the − / + buttons and the overview bar below the chart (click or drag to move the window), double-click shows everything again. "Zoom to selection" enlarges a marked range.
+For long activities the chart can be zoomed without selecting anything: mouse wheel, the − / + buttons and the overview bar below the chart (click or drag to move the window), double-click shows everything again. "Zoom to selection" enlarges a marked range. Gaps longer than a minute (pauses) can be collapsed into a thin strip with “Hide pauses” – display only: the pause is shown with its duration in the chart, the FIT file stays unchanged.
 
 The result is a new FIT file: changed samples, recalculated avg and max heart rate of laps and session, heart-rate zones recalculated (if the file has them). Calories stay as recorded.
 

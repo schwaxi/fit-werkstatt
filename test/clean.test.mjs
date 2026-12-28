@@ -2,7 +2,7 @@
 import fs from "fs";
 import assert from "assert/strict";
 import { readFit, writeFit } from "../js/fit-io.js";
-import { cleanFromFit, applyOps, detect, stats, rangeOf, zoneTimes, buildClean } from "../js/modules/clean-edit.js";
+import { cleanFromFit, applyOps, detect, stats, rangeOf, zoneTimes, buildClean, axisFromRecs } from "../js/modules/clean-edit.js";
 
 // ------------------------------------------------ Kunstspuren fuer die Regeln (ohne FIT)
 const mk = (vals) => vals.map((hr, i) => ({ t: 1700000000 + i, hr, d: null }));
@@ -68,6 +68,17 @@ assert.equal(st3.avg, 125); assert.equal(st3.max, 200); assert.equal(st3.n, 4);
 const z = zoneTimes(mk([100, 100, 150, 150, 190, 190]), [100, 100, 150, 150, 190, 190], 1700000000, 1700000006, [120, 160]);
 assert.deepEqual(z, [2, 4]); // obere Grenze 120 -> Zone 0, 160 -> Zone 1 (alles darueber zaehlt zur letzten)
 assert.deepEqual(rangeOf(mk([1, 2, 3, 4, 5]), 1700000001, 1700000003), { a: 1, b: 3 });
+
+// Anzeige-Achse: Pausen (Luecken > 60 s) werden zusammengezogen, die Daten bleiben gleich
+const rx = [0, 1, 2, 200, 201, 202].map((t) => ({ t: 1700000000 + t, hr: 100, d: null }));
+let ax = axisFromRecs(rx, { compress: false });
+assert.equal(ax.disp, rx); assert.equal(ax.gaps.length, 1); assert.equal(ax.gaps[0].dur, 198);
+ax = axisFromRecs(rx, { compress: true });
+assert.deepEqual(ax.disp.map((r) => r.t - 1700000000), [0, 1, 2, 92, 93, 94]);
+assert.deepEqual([ax.gaps[0].d0 - 1700000000, ax.gaps[0].d1 - 1700000000], [2, 92]);
+assert.equal(ax.segs.length, 2);
+assert.deepEqual([ax.segs[1].d0 - 1700000000, ax.segs[1].r0 - 1700000000], [92, 200]);
+assert.equal(ax.disp[3].br, true); assert.equal(ax.disp[2].br, false); assert.equal(ax.disp[3].hr, 100);
 
 const [file, out] = process.argv.slice(2);
 if (!file) { console.log("Regeln getestet (ohne FIT-Datei)."); process.exit(0); }

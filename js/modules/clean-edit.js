@@ -36,6 +36,41 @@ export function cleanFromFit(fit) {
   return { recs, t0: recs[0].t, t1: recs.at(-1).t };
 }
 
+// Pause: Luecke zwischen zwei Messpunkten ab dieser Laenge; im Diagramm wird sie auf pauseW
+// Anzeige-Sekunden zusammengezogen (nur Anzeige, an den Daten aendert sich nichts).
+export const PAUSE_S = 60, PAUSE_W = 90;
+
+/**
+ * Anzeige-Achse: Messpunkte mit Anzeigezeit (disp), Luecken > pauseS und die Abschnitte (segs)
+ * fuer die Rueckrechnung Anzeige -> echte Uhrzeit [{ d0, r0, len }].
+ * Ohne compress sind disp und die Zeiten identisch mit recs.
+ */
+export function axisFromRecs(recs, { compress = false, pauseS = PAUSE_S, pauseW = PAUSE_W } = {}) {
+  const gaps = [], segs = [];
+  if (!recs.length) return { disp: recs, gaps, segs };
+  const disp = compress ? new Array(recs.length) : recs;
+  let prevReal = null, prevD = null, segD0 = recs[0].t, segR0 = recs[0].t;
+  for (let i = 0; i < recs.length; i++) {
+    const r = recs[i];
+    let d;
+    if (i === 0) d = r.t;
+    else {
+      const gap = r.t - prevReal;
+      if (gap > pauseS) {
+        segs.push({ d0: segD0, r0: segR0, len: prevD - segD0 });
+        const dd = compress ? pauseW : gap;
+        gaps.push({ d0: prevD, d1: prevD + dd, dur: gap, i });
+        d = prevD + dd;
+        segD0 = d; segR0 = r.t;
+      } else d = prevD + gap;
+    }
+    if (compress) disp[i] = { t: d, hr: r.hr, d: r.d, br: i > 0 && r.t - prevReal > 30 };
+    prevReal = r.t; prevD = d;
+  }
+  segs.push({ d0: segD0, r0: segR0, len: prevD - segD0 });
+  return { disp, gaps, segs };
+}
+
 /** Wirksame Werte: recs mit allen ops in Reihenfolge angewandt (null = kein Wert). */
 export function applyOps(recs, ops) {
   const eff = recs.map((r) => r.hr);
